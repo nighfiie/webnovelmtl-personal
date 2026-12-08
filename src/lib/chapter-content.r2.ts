@@ -15,9 +15,9 @@ export function isChapterObjectKey(key: string, novelId: string, chapterId: stri
 export function parseStoredChapterContent(value: unknown): StoredChapterContent {
   if (!value || typeof value !== "object") throw new Error("Invalid R2 chapter object");
   const content = value as Record<string, unknown>;
-  const original = content.original;
-  const translated = content.translated;
-  const updatedAt = content.updated_at;
+  const original = content["original"];
+  const translated = content["translated"];
+  const updatedAt = content["updated_at"];
   if ((original !== null && typeof original !== "string") || (translated !== null && typeof translated !== "string") || typeof updatedAt !== "string") {
     throw new Error("Invalid R2 chapter object");
   }

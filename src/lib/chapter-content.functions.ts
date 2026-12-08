@@ -1,7 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
-import { getRequest } from "@tanstack/react-start/server";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import { chapterBucketForRequest } from "@/lib/chapter-r2-context.server";
+import { chapterR2Storage } from "@/lib/chapter-r2-s3.server";
 import { chapterObjectKey, isChapterObjectKey, parseStoredChapterContent, verifyStoredChapterContent, type StoredChapterContent } from "@/lib/chapter-content.r2";
 
 interface ChapterContentInput { novelId: string; chapterId: string; storagePath: string }
@@ -14,9 +13,9 @@ export const readChapterContentFromR2 = createServerFn({ method: "GET" })
     return input;
   })
   .handler(async ({ data }) => {
-    const object = await chapterBucketForRequest(getRequest()).get(data.storagePath);
-    if (!object) throw new Error("Chapter content was not found in R2");
-    return parseStoredChapterContent(JSON.parse(await object.text()));
+    const object = await chapterR2Storage().get(data.storagePath);
+    if (object === null) throw new Error("Chapter content was not found in R2");
+    return parseStoredChapterContent(JSON.parse(object));
   });
 
 export const storeChapterContentInR2 = createServerFn({ method: "POST" })
@@ -31,12 +30,12 @@ export const storeChapterContentInR2 = createServerFn({ method: "POST" })
     const { data: isAdmin, error: roleError } = await context.supabase.rpc("has_role", { _user_id: context.userId, _role: "admin" });
     if (roleError || !isAdmin) throw new Error("Admin access required");
     const key = chapterObjectKey(data.novelId, data.chapterId);
-    const bucket = chapterBucketForRequest(getRequest());
+    const storage = chapterR2Storage();
     const content: StoredChapterContent = { original: data.original, translated: data.translated, updated_at: data.updatedAt ?? new Date().toISOString() };
-    await bucket.put(key, JSON.stringify(content), { httpMetadata: { contentType: "application/json; charset=utf-8" } });
-    const verification = await bucket.get(key);
-    if (!verification) throw new Error("R2 upload could not be verified");
-    if (!verifyStoredChapterContent(content, parseStoredChapterContent(JSON.parse(await verification.text())))) {
+    await storage.put(key, JSON.stringify(content));
+    const verification = await storage.get(key);
+    if (verification === null) throw new Error("R2 upload could not be verified");
+    if (!verifyStoredChapterContent(content, parseStoredChapterContent(JSON.parse(verification)))) {
       throw new Error("R2 upload verification did not match the chapter content");
     }
     return { key, content };
@@ -51,6 +50,6 @@ export const deleteChapterContentFromR2 = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     const { data: isAdmin, error: roleError } = await context.supabase.rpc("has_role", { _user_id: context.userId, _role: "admin" });
     if (roleError || !isAdmin) throw new Error("Admin access required");
-    await chapterBucketForRequest(getRequest()).delete(data.storagePath);
+    await chapterR2Storage().delete(data.storagePath);
     return { deleted: true };
   });
