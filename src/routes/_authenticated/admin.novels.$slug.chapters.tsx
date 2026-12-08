@@ -25,7 +25,8 @@ import { prependJobLog, type JobLogEntry } from "@/lib/job-log";
 import { BulkTranslationDialog, type BulkTranslationOptions } from "@/components/admin/BulkTranslationDialog";
 import { useTranslationCleanup } from "@/hooks/use-translation-cleanup";
 import { cleanTranslationBody, planTranslation } from "@/lib/translation-job";
-import { adminChapterPageOptions, chapterPageCount, loadChapterMetadata, ADMIN_CHAPTER_PAGE_SIZE, type AdminChapterRow } from "@/lib/admin-chapters";
+import { countUnscannedSummaries, formatCachedLength, loadUnscannedSummaryBatch, summarizeChapter, withChapterSummary, updateChapterSummary } from "@/lib/chapter-summary";
+import { adminChapterPageOptions, chapterPageCount, loadChapterMetadata, ADMIN_CHAPTER_PAGE_SIZE, type AdminChapterRow, type ChapterMetadata } from "@/lib/admin-chapters";
 import { GENRE_PRESETS, type GenrePreset } from "@/lib/translation-prompts";
 import type { AiProvider } from "@/lib/ai-translate.functions";
 import {
@@ -93,9 +94,16 @@ function AdminChaptersPage() {
   const [stitchPages, setStitchPages] = useState(true);
   const [importLogs, setImportLogs] = useState<JobLogEntry[]>([]);
   const [translateLogs, setTranslateLogs] = useState<JobLogEntry[]>([]);
+  const [summaryRefreshing, setSummaryRefreshing] = useState(false);
+  const [summaryRefreshProgress, setSummaryRefreshProgress] = useState<string | null>(null);
+  const [summaryRefreshLogs, setSummaryRefreshLogs] = useState<JobLogEntry[]>([]);
+  const [hasSummaryResume, setHasSummaryResume] = useState(false);
+  const summaryAbortRef = useRef(false);
+  const summaryLogId = useRef(0);
   const logId = useRef(0);
   const logImport = (message: string, status: JobLogEntry["status"] = "info") => { const entry = { id: ++logId.current, message, status }; setImportLogs(prev => prependJobLog(prev, entry)); };
   const logTranslate = (message: string, status: JobLogEntry["status"] = "info") => { const entry = { id: ++logId.current, message, status }; setTranslateLogs(prev => prependJobLog(prev, entry)); };
+  const logSummaryRefresh = (message: string, status: JobLogEntry["status"] = "info") => { const entry = { id: ++summaryLogId.current, message, status }; setSummaryRefreshLogs(prev => prependJobLog(prev, entry)); };
   const chapterLengths = (fields: { content_original?: string | null; content_translated?: string | null }) => [fields.content_original ? `Original: ${formatTextLength(fields.content_original)}` : "", fields.content_translated ? `Translated: ${formatTextLength(fields.content_translated)}` : ""].filter(Boolean).join(" · ") || "Empty";
   const scrapeChapter = (url: string, crawl = false) => stitchChapterPages(url, async pageUrl => {
     const profile = matchProfile(pageUrl, profileSettings.profiles);
@@ -139,6 +147,10 @@ function AdminChaptersPage() {
     },
   });
 
+  useEffect(() => {
+    if (novel?.id) setHasSummaryResume(Boolean(localStorage.getItem(`rn-chapter-summary-refresh:${novel.id}`)));
+  }, [novel?.id]);
+
   const { data: chapterPage, isLoading } = useQuery({
     ...adminChapterPageOptions(novel?.id ?? "", page, search, filter),
   });
@@ -158,12 +170,14 @@ function AdminChaptersPage() {
         if (latestError) throw latestError;
         num = Number(latest?.number ?? 0) + 1;
       }
-      const { error } = await supabase.from("chapters").insert({
+      const original = newOriginal.trim() || null;
+      const row = withChapterSummary({
         novel_id: novel.id,
         number: num,
         title: newTitle.trim() || `Chapter ${num}`,
-        content_original: newOriginal.trim() || null,
-      });
+        content_original: original,
+      }, original, null);
+      const { error } = await supabase.from("chapters").insert(row);
       if (error) throw error;
     },
     onSuccess: () => {
@@ -279,17 +293,15 @@ function AdminChaptersPage() {
         logImport(`Importing Ch. ${currentNum} · ${url}`);
         const scraped = await scrapeChapter(url);
         const fields = placeChapterContent(scraped.content, placement, novel.original_language, novel.translated_language, novel.language_mode);
-        const { error } = await supabase.from("chapters").upsert(
-          {
-            novel_id: novel.id,
-            number: currentNum,
-            title: scraped.title || `Chapter ${currentNum}`,
-            ...fields,
-            source_url: url,
-            updated_at: new Date().toISOString(),
-          },
-          { onConflict: "novel_id,number" },
-        );
+        const row = withChapterSummary({
+          novel_id: novel.id,
+          number: currentNum,
+          title: scraped.title || `Chapter ${currentNum}`,
+          ...fields,
+          source_url: url,
+          updated_at: new Date().toISOString(),
+        }, fields.content_original, fields.content_translated);
+        const { error } = await supabase.from("chapters").upsert(row, { onConflict: "novel_id,number" });
         if (error) throw error;
         logImport(`Ch. ${currentNum}: ${scraped.title} · ${chapterLengths(fields)} · ${scraped.pageCount} page(s)`, "success");
         successCount++;
@@ -360,17 +372,15 @@ function AdminChaptersPage() {
         toast.error(err instanceof Error ? err.message : "Language detection failed");
         break;
       }
-      const { error } = await supabase.from("chapters").upsert(
-        {
-          novel_id: novel.id,
-          number: num,
-          title: scraped.title || `Chapter ${num}`,
-          ...contentFields,
-          source_url: url,
-          updated_at: new Date().toISOString(),
-        },
-        { onConflict: "novel_id,number" },
-      );
+      const row = withChapterSummary({
+        novel_id: novel.id,
+        number: num,
+        title: scraped.title || `Chapter ${num}`,
+        ...contentFields,
+        source_url: url,
+        updated_at: new Date().toISOString(),
+      }, contentFields.content_original, contentFields.content_translated);
+      const { error } = await supabase.from("chapters").upsert(row, { onConflict: "novel_id,number" });
       if (error) {
         logImport(`Ch. ${num}: ${error.message}`, "error");
         toast.error(error.message);
@@ -407,14 +417,18 @@ function AdminChaptersPage() {
       for (let i = 0; i < rows.length; i += batchSize) {
         if (crawlAbortRef.current) break;
         setImportProgress(`Uploading chapters ${i + 1}–${Math.min(i + batchSize, rows.length)} of ${rows.length}...`);
-        const batch = rows.slice(i, i + batchSize).map((r) => ({
-          novel_id: novel.id,
-          number: Number(r["number"] || 0),
-          title: (r["title"] || `Chapter ${r["number"]}`).trim(),
-          content_original: r["content_original"] ? cleanChapterText(r["content_original"]) : null,
-          content_translated: r["content_translated"]?.trim() || null,
-          updated_at: new Date().toISOString(),
-        }));
+        const batch = rows.slice(i, i + batchSize).map((r) => {
+          const contentOriginal = r["content_original"] ? cleanChapterText(r["content_original"]) : null;
+          const contentTranslated = r["content_translated"]?.trim() || null;
+          return withChapterSummary({
+            novel_id: novel.id,
+            number: Number(r["number"] || 0),
+            title: (r["title"] || `Chapter ${r["number"]}`).trim(),
+            content_original: contentOriginal,
+            content_translated: contentTranslated,
+            updated_at: new Date().toISOString(),
+          }, contentOriginal, contentTranslated);
+        });
         const { error } = await supabase.from("chapters").upsert(batch, { onConflict: "novel_id,number" });
         if (error) throw error;
         for (const ch of batch) logImport(`Ch. ${ch.number}: ${ch.title} · ${chapterLengths(ch)}`, "success");
@@ -433,8 +447,59 @@ function AdminChaptersPage() {
     }
   };
 
+  const handleSummaryRefresh = async () => {
+    if (!novel || summaryRefreshing) return;
+    const key = `rn-chapter-summary-refresh:${novel.id}`;
+    let cursor = hasSummaryResume ? localStorage.getItem(key) : null;
+    summaryAbortRef.current = false;
+    setSummaryRefreshing(true);
+    setSummaryRefreshLogs([]);
+    try {
+      const totalMissing = await countUnscannedSummaries(novel.id);
+      let processed = 0;
+      let failed = 0;
+      logSummaryRefresh(`${totalMissing.toLocaleString()} chapters need summaries`);
+      while (!summaryAbortRef.current) {
+        const batch = await loadUnscannedSummaryBatch(novel.id, cursor, 25);
+        if (!batch.length) break;
+        for (const chapter of batch) {
+          if (summaryAbortRef.current) break;
+          try {
+            await updateChapterSummary(chapter.id, summarizeChapter(chapter.content_original, chapter.content_translated));
+            logSummaryRefresh(`Ch. ${chapter.number}: summary saved`, "success");
+            processed++;
+          } catch (err) {
+            failed++;
+            logSummaryRefresh(`Ch. ${chapter.number}: ${err instanceof Error ? err.message : "Summary update failed"}`, "error");
+          }
+          cursor = chapter.id;
+          localStorage.setItem(key, cursor);
+          setHasSummaryResume(true);
+          setSummaryRefreshProgress(`${processed + failed} processed this run · ${failed} failed · ${totalMissing} missing at start`);
+        }
+      }
+      queryClient.invalidateQueries({ queryKey: ["admin-chapters", novel.id] });
+      if (summaryAbortRef.current) {
+        logSummaryRefresh("Stopped. Use Resume to continue from the saved cursor.");
+        setHasSummaryResume(true);
+      } else {
+        localStorage.removeItem(key);
+        setHasSummaryResume(false);
+        const remaining = await countUnscannedSummaries(novel.id);
+        setSummaryRefreshProgress(`Finished · ${processed} refreshed · ${failed} failed · ${remaining} still missing`);
+        logSummaryRefresh(`Finished · ${processed} refreshed · ${failed} failed · ${remaining} still missing`);
+      }
+    } catch (err) {
+      logSummaryRefresh(err instanceof Error ? err.message : "Summary refresh failed", "error");
+      setSummaryRefreshProgress("Refresh paused by an error. Resume to continue.");
+      setHasSummaryResume(true);
+    } finally {
+      setSummaryRefreshing(false);
+    }
+  };
+
   let translationError: string | null = null;
-  let translationPlan: ReturnType<typeof planTranslation<AdminChapterRow>> | null = null;
+  let translationPlan: ReturnType<typeof planTranslation<ChapterMetadata>> | null = null;
   try { translationPlan = planTranslation(translationChapters, translateOptions); }
   catch (err) { translationError = err instanceof Error ? err.message : "Invalid chapter range"; }
 
@@ -498,7 +563,7 @@ function AdminChaptersPage() {
           translated = cleanTranslationBody(translated, [ch.title, newTitle], cleanup);
           if (!translated.trim()) throw new Error("Translation is empty after exclusions; existing text was kept");
           await waitForResume();
-          const update = { title: newTitle, content_translated: translated, updated_at: new Date().toISOString() };
+          const update = { title: newTitle, content_translated: translated, ...summarizeChapter(ch.content_original, translated), updated_at: new Date().toISOString() };
           const { error } = await supabase.from("chapters").update(update).eq("novel_id", novel.id).eq("id", ch.id);
           if (error) throw error;
           queryClient.invalidateQueries({ queryKey: ["admin-chapters", novel.id] });
@@ -555,6 +620,9 @@ function AdminChaptersPage() {
               <Settings2 className="h-3.5 w-3.5" /> Translation Settings
             </Button>
             <Button size="sm" variant="outline" disabled={bulkTranslating || isLoading || !novel} onClick={() => openTranslation()} className="gap-1.5 text-xs"><Languages className="h-3.5 w-3.5" />Bulk Translate</Button>
+            <Button size="sm" variant="outline" disabled={!novel || importing} onClick={() => summaryRefreshing ? (summaryAbortRef.current = true) : void handleSummaryRefresh()} className="border-border gap-1.5 text-xs">
+              {summaryRefreshing ? <Square className="h-3.5 w-3.5" /> : <RotateCcw className="h-3.5 w-3.5" />}{summaryRefreshing ? "Stop refresh" : hasSummaryResume ? "Resume chapter info" : "Refresh chapter info"}
+            </Button>
             <Button size="sm" variant="outline" onClick={() => setImportOpen(true)} className="border-border gap-1.5 text-xs">
               <Download className="h-3.5 w-3.5" /> Import Chapters
             </Button>
@@ -730,10 +798,13 @@ function AdminChaptersPage() {
                           {ch.title}
                         </td>
                       )}
-                      <td className="p-3">
-                        <span className="rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">{filter === "translated" ? "Translated" : filter === "untranslated" ? "Untranslated" : "Open editor for status"}</span>
+                      <td className="p-3 text-xs">
+                        {ch.summary_updated_at ? <div className="space-y-1"><div>Original: {ch.content_original_present ? "Available" : "Empty"}</div><div>Translated: {ch.content_translated_present ? "Available" : "Empty"}</div></div> : <span className="text-muted-foreground">Not scanned</span>}
                       </td>
-                      <td className="p-3 text-xs text-muted-foreground">Text loads in editor</td>
+                      <td className="p-3 text-xs tabular-nums text-muted-foreground">
+                        <div>Orig: {formatCachedLength(ch.content_original_length, ch.content_original_length_unit, Boolean(ch.summary_updated_at))}</div>
+                        <div>Trans: {formatCachedLength(ch.content_translated_length, ch.content_translated_length_unit, Boolean(ch.summary_updated_at))}</div>
+                      </td>
                       <td className="p-3 text-right">
                         {isEditing ? (
                           <div className="inline-flex items-center gap-1.5">
@@ -798,6 +869,7 @@ function AdminChaptersPage() {
       </main>
 
       <div className="admin-tools-shell fixed bottom-3 right-3 z-40 flex max-h-[70vh] w-[calc(100%-1.5rem)] max-w-sm flex-col gap-2 overflow-y-auto">
+        {(summaryRefreshing || summaryRefreshLogs.length > 0) && <JobActivity title="Chapter info refresh" active={summaryRefreshing} progress={summaryRefreshProgress} entries={summaryRefreshLogs} onStop={() => { summaryAbortRef.current = true; }} onDismiss={() => setSummaryRefreshLogs([])} />}
         {!importOpen && (importing || importLogs.length > 0) && <JobActivity title="Chapter import" active={importing} progress={importProgress} entries={importLogs} onStop={() => { crawlAbortRef.current = true; }} onDismiss={() => setImportLogs([])} />}
         {(bulkTranslating || translateLogs.length > 0) && <>
           <JobActivity title="Bulk translation" active={bulkTranslating} progress={translationPaused ? `Paused · ${translateProgress ?? ""}` : translateProgress} entries={translateLogs} onStop={() => abortRef.current?.abort()} onDismiss={() => { setTranslateLogs([]); setFailedIds([]); }} paused={translationPaused} onPause={toggleTranslationPause} />

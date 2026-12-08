@@ -19,6 +19,7 @@ import { stitchChapterPages } from "@/lib/chapter-stitching";
 import { TranslationCleanupFields } from "@/components/admin/TranslationCleanupFields";
 import { useTranslationCleanup } from "@/hooks/use-translation-cleanup";
 import { cleanTranslationBody } from "@/lib/translation-job";
+import { summarizeChapter, updateChapterSummary } from "@/lib/chapter-summary";
 import { translateChapterText, type TranslationEngine } from "@/lib/translator";
 
 export const Route = createFileRoute("/_authenticated/admin/novels/$slug/chapters_/$chapterId")({
@@ -79,8 +80,11 @@ function AdminEditChapterPage() {
       setSourceUrl(chapter.source_url ?? "");
       setContentOriginal(chapter.content_original ?? "");
       setContentTranslated(chapter.content_translated ?? "");
+      void updateChapterSummary(chapter.id, summarizeChapter(chapter.content_original, chapter.content_translated))
+        .then(() => queryClient.invalidateQueries({ queryKey: ["admin-chapters", chapter.novel_id] }))
+        .catch((err: unknown) => toast.error(err instanceof Error ? err.message : "Could not refresh chapter summary"));
     }
-  }, [chapter]);
+  }, [chapter, queryClient]);
 
   const saveMutation = useMutation({
     mutationFn: async () => {
@@ -94,6 +98,7 @@ function AdminEditChapterPage() {
           source_url: sourceUrl.trim() || null,
           content_original: contentOriginal || null,
           content_translated: contentTranslated || null,
+          ...summarizeChapter(contentOriginal, contentTranslated),
           updated_at: new Date().toISOString(),
         })
         .eq("id", chapterId);
