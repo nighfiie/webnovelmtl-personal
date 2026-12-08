@@ -62,6 +62,9 @@ function AdminChaptersPage() {
   const [filter, setFilter] = useState<"all" | "translated" | "untranslated">("all");
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [page, setPage] = useState(0);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editNumber, setEditNumber] = useState("");
+  const [editTitle, setEditTitle] = useState("");
 
   // Add Chapter Modal
   const [addOpen, setAddOpen] = useState(false);
@@ -188,6 +191,68 @@ function AdminChaptersPage() {
     },
     onError: (err) => toast.error(err instanceof Error ? err.message : "Delete failed"),
   });
+
+  const quickEditMutation = useMutation({
+    mutationFn: async ({ ch, num, title }: { ch: ChapterRecord; num: number; title: string }) => {
+      if (!novel) throw new Error("Novel not loaded");
+      const existing = chapters.find((c) => c.id !== ch.id && c.number === num);
+      if (existing) {
+        await renumberSubsequentChapters(novel.id, num, ch.id);
+      }
+      const { error } = await supabase
+        .from("chapters")
+        .update({ number: num, title, updated_at: new Date().toISOString() })
+        .eq("id", ch.id);
+      if (error) throw error;
+    },
+    onSuccess: () => {
+      toast.success("Chapter updated");
+      setEditingId(null);
+      queryClient.invalidateQueries({ queryKey: ["admin-chapters", novel?.id] });
+    },
+    onError: (err) => toast.error(err instanceof Error ? err.message : "Failed to update chapter"),
+  });
+
+  const startEditing = (ch: ChapterRecord) => {
+    setEditingId(ch.id);
+    setEditNumber(String(ch.number));
+    setEditTitle(ch.title);
+  };
+
+  const handleQuickCancel = () => {
+    setEditingId(null);
+    setEditNumber("");
+    setEditTitle("");
+  };
+
+  const renumberSubsequentChapters = async (novelId: string, newNumber: number, excludeId: string) => {
+    const { data: conflicting, error } = await supabase
+      .from("chapters")
+      .select("id, number")
+      .eq("novel_id", novelId)
+      .gte("number", newNumber)
+      .neq("id", excludeId)
+      .order("number", { ascending: true });
+    if (error) throw error;
+    if (!conflicting?.length) return;
+    const updates = conflicting.map((ch, index) => ({
+      id: ch.id,
+      number: newNumber + 1 + index,
+    }));
+    const { error: updateError } = await supabase.from("chapters").upsert(updates);
+    if (updateError) throw updateError;
+  };
+
+  const handleQuickSave = async (ch: ChapterRecord) => {
+    if (!novel) return;
+    const num = Number(editNumber);
+    if (!Number.isFinite(num) || num < 1) {
+      toast.error("Invalid chapter number");
+      return;
+    }
+    const title = editTitle.trim() || `Chapter ${num}`;
+    await quickEditMutation.mutateAsync({ ch, num, title });
+  };
 
   const handleUrlImport = async () => {
     if (!novel) return;
@@ -615,66 +680,134 @@ function AdminChaptersPage() {
               ) : filtered.length === 0 ? (
                 <tr><td colSpan={6} className="p-6 text-center text-muted-foreground">No chapters found.</td></tr>
               ) : (
-                visible.map((ch) => (
-                  <tr key={ch.id} className="hover:bg-background/40">
-                    <td className="p-3">
-                      <input
-                        type="checkbox"
-                        checked={selectedIds.includes(ch.id)}
-                        onChange={(e) =>
-                          setSelectedIds((prev) =>
-                            e.target.checked ? [...prev, ch.id] : prev.filter((id) => id !== ch.id),
-                          )
-                        }
-                      />
-                    </td>
-                    <td className="p-3 tabular-nums text-foreground">{ch.number}</td>
-                    <td className="p-3 font-medium text-foreground">{ch.title}</td>
-                    <td className="p-3">
-                      {ch.content_translated ? (
-                        <span className="rounded-full bg-success/15 px-2 py-0.5 text-xs text-success">Translated</span>
+                visible.map((ch) => {
+                  const isEditing = editingId === ch.id;
+                  return (
+                    <tr key={ch.id} className="hover:bg-background/40">
+                      <td className="p-3">
+                        <input
+                          type="checkbox"
+                          checked={selectedIds.includes(ch.id)}
+                          onChange={(e) =>
+                            setSelectedIds((prev) =>
+                              e.target.checked ? [...prev, ch.id] : prev.filter((id) => id !== ch.id),
+                            )
+                          }
+                        />
+                      </td>
+                      {isEditing ? (
+                        <td className="p-3">
+                          <Input
+                            type="number"
+                            step="any"
+                            value={editNumber}
+                            onChange={(e) => setEditNumber(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter") handleQuickSave(ch);
+                              if (e.key === "Escape") handleQuickCancel();
+                            }}
+                            autoFocus
+                            className="mt-1 bg-background border-border text-sm w-full"
+                          />
+                        </td>
                       ) : (
-                        <span className="rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">Original only</span>
+                        <td
+                          className="p-3 tabular-nums text-foreground cursor-pointer hover:text-primary"
+                          onClick={() => startEditing(ch)}
+                        >
+                          {ch.number}
+                        </td>
                       )}
-                    </td>
-                    <td className="p-3 text-xs tabular-nums text-muted-foreground">
-                      {ch.content_original && <div>Orig: {formatTextLength(ch.content_original)}</div>}
-                      {ch.content_translated && <div>Trans: {formatTextLength(ch.content_translated)}</div>}
-                      {!ch.content_original && !ch.content_translated && <span className="text-destructive">Empty</span>}
-                    </td>
-                    <td className="p-3 text-right">
-                      <div className="inline-flex items-center gap-1.5">
-                        <Link
-                          to="/admin/novels/$slug/chapters/$chapterId"
-                          params={{ slug, chapterId: ch.id }}
-                          className="inline-flex items-center gap-1 rounded-md bg-primary/20 px-2.5 py-1 text-xs font-medium text-primary hover:bg-primary/30"
+                      {isEditing ? (
+                        <td className="p-3">
+                          <Input
+                            value={editTitle}
+                            onChange={(e) => setEditTitle(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter") handleQuickSave(ch);
+                              if (e.key === "Escape") handleQuickCancel();
+                            }}
+                            autoFocus
+                            className="mt-1 bg-background border-border text-sm w-full"
+                          />
+                        </td>
+                      ) : (
+                        <td
+                          className="p-3 font-medium text-foreground cursor-pointer hover:text-primary"
+                          onClick={() => startEditing(ch)}
                         >
-                          <Edit3 className="h-3.5 w-3.5" /> Edit / Fetch / Translate
-                        </Link>
-                        <Link
-                          to="/novel/$slug/chapter/$number"
-                          params={{ slug, number: String(ch.number) }}
-                          className="rounded-md p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground"
-                          title="Read chapter"
-                        >
-                          <ExternalLink className="h-4 w-4" />
-                        </Link>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            if (window.confirm(`Delete Chapter ${ch.number}?`)) {
-                              deleteMutation.mutate([ch.id]);
-                            }
-                          }}
-                          className="rounded-md p-1.5 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
-                          title="Delete chapter"
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))
+                          {ch.title}
+                        </td>
+                      )}
+                      <td className="p-3">
+                        {ch.content_translated ? (
+                          <span className="rounded-full bg-success/15 px-2 py-0.5 text-xs text-success">Translated</span>
+                        ) : (
+                          <span className="rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">Original only</span>
+                        )}
+                      </td>
+                      <td className="p-3 text-xs tabular-nums text-muted-foreground">
+                        {ch.content_original && <div>Orig: {formatTextLength(ch.content_original)}</div>}
+                        {ch.content_translated && <div>Trans: {formatTextLength(ch.content_translated)}</div>}
+                        {!ch.content_original && !ch.content_translated && <span className="text-destructive">Empty</span>}
+                      </td>
+                      <td className="p-3 text-right">
+                        {isEditing ? (
+                          <div className="inline-flex items-center gap-1.5">
+                            <Button
+                              type="button"
+                              size="sm"
+                              onClick={() => handleQuickSave(ch)}
+                              disabled={quickEditMutation.isPending}
+                              className="bg-primary hover:bg-primary/90 text-primary-foreground gap-1.5"
+                            >
+                              {quickEditMutation.isPending ? "Saving..." : "Save"}
+                            </Button>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              onClick={handleQuickCancel}
+                              className="border-border gap-1.5"
+                            >
+                              Cancel
+                            </Button>
+                          </div>
+                        ) : (
+                          <div className="inline-flex items-center gap-1.5">
+                            <Link
+                              to="/admin/novels/$slug/chapters/$chapterId"
+                              params={{ slug, chapterId: ch.id }}
+                              className="inline-flex items-center gap-1 rounded-md bg-primary/20 px-2.5 py-1 text-xs font-medium text-primary hover:bg-primary/30"
+                            >
+                              <Edit3 className="h-3.5 w-3.5" /> Edit / Fetch / Translate
+                            </Link>
+                            <Link
+                              to="/novel/$slug/chapter/$number"
+                              params={{ slug, number: String(ch.number) }}
+                              className="rounded-md p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground"
+                              title="Read chapter"
+                            >
+                              <ExternalLink className="h-4 w-4" />
+                            </Link>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (window.confirm(`Delete Chapter ${ch.number}?`)) {
+                                  deleteMutation.mutate([ch.id]);
+                                }
+                              }}
+                              className="rounded-md p-1.5 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                              title="Delete chapter"
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </button>
+                          </div>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })
               )}
             </tbody>
           </table>
