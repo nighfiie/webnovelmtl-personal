@@ -127,7 +127,6 @@ function RootShell({ children }: { children: ReactNode }) {
       <head>
         <style href="site-import-inline" precedence="imported-inline">{"@layer imported-inline;"}</style>
         <HeadContent />
-        <script dangerouslySetInnerHTML={{ __html: `try{const t=localStorage.getItem("wuxia-theme");if(["moonlit-pavilion","jade-night","classic-light","rice-paper","morning-mist","midnight-ink"].includes(t)){document.documentElement.setAttribute("data-theme",t);document.documentElement.classList.toggle("dark",!["classic-light","rice-paper","morning-mist"].includes(t));}}catch{}` }} />
       </head>
       <body {...importedDocument?.body}>
         {children}
