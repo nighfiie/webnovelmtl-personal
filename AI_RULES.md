@@ -8,7 +8,7 @@
 - **Tailwind CSS v4** — utility-first styling; design tokens in `src/styles.css`
 - **shadcn/ui** — accessible component primitives in `src/components/ui/` (built on Radix UI)
 - **Supabase** — authentication and database; client in `src/integrations/supabase/`
-- **Drizzle ORM** — database schema and migrations in `drizzle/`
+- **Drizzle ORM** — database schema in `drizzle/schema.ts`
 - **Vitest** — unit and component testing in `src/test/`
 - **Vite** — build tool and dev server
 - **Zod** — schema validation, especially for forms and URL search params
@@ -25,9 +25,10 @@
 - Use **Tailwind CSS** classes for all styling. Do not write custom CSS files unless absolutely necessary (e.g., global theme tokens in `src/styles.css`).
 - Use the `cn()` utility from `@/lib/utils` to merge conditional classes.
 - Respect the existing theme system (`SiteThemeProvider`, `data-theme` attribute). Do not hardcode colors that conflict with semantic tokens.
+- All colors in `src/styles.css` must use `oklch` format.
 
 ### Routing
-- Use **TanStack Router** with file-based routes in `src/routes/`. Keep the route tree in `src/App.tsx` / `src/router.tsx`.
+- Use **TanStack Router** with file-based routes in `src/routes/`. Keep the route tree in `src/router.tsx`.
 - Use `createFileRoute` for page components. Use `Link` for navigation.
 - Do not use React Router or any other routing library.
 
