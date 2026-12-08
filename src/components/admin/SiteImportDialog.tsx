@@ -6,6 +6,7 @@ import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { supabase } from "@/integrations/supabase/client";
 import { cleanChapterText } from "@/lib/novels";
+import { saveChapterContentToR2 } from "@/lib/chapter-storage";
 import { chapterKey, classifyNovels, mapNovelRow, parseCsv, resolveChapters, type NovelImport } from "@/lib/migration-csv";
 
 type Mode = "skip" | "update";
@@ -98,12 +99,20 @@ export function SiteImportDialog({ open, onOpenChange }: { open: boolean; onOpen
     const dupCount = matched.filter((c) => existingKeys.has(chapterKey(c.novel_id, c.number))).length;
     const toWrite = mode === "update" ? matched : matched.filter((c) => !existingKeys.has(chapterKey(c.novel_id, c.number)));
 
-    const size = 50;
+    const size = 10;
     for (let i = 0; i < toWrite.length; i += size) {
-      setProgress(`Uploading chapters ${i + 1}–${Math.min(i + size, toWrite.length)} of ${toWrite.length}...`);
-      const batch = toWrite.slice(i, i + size).map((c) => ({ ...c, updated_at: new Date().toISOString() }));
-      const { error } = await supabase.from("chapters").upsert(batch, { onConflict: "novel_id,number" });
-      if (error) throw new Error(error.message);
+      const batch = toWrite.slice(i, i + size);
+      setProgress(`Saving chapters ${i + 1}–${Math.min(i + batch.length, toWrite.length)} of ${toWrite.length} to R2...`);
+      for (const chapter of batch) {
+        await saveChapterContentToR2({
+          novelId: chapter.novel_id,
+          number: chapter.number,
+          title: chapter.title,
+          sourceUrl: chapter.source_url,
+          original: chapter.content_original,
+          translated: chapter.content_translated,
+        });
+      }
     }
     return [
       `${rows.length} rows read across ${novelIds.length} novels`,

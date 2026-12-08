@@ -20,6 +20,7 @@ import { TranslationCleanupFields } from "@/components/admin/TranslationCleanupF
 import { useTranslationCleanup } from "@/hooks/use-translation-cleanup";
 import { cleanTranslationBody } from "@/lib/translation-job";
 import { summarizeChapter, updateChapterSummary } from "@/lib/chapter-summary";
+import { loadChapterBody, restoreChapterBodyToPostgres, saveChapterContentToR2, type ChapterStorageRow } from "@/lib/chapter-storage";
 import { translateChapterText, type TranslationEngine } from "@/lib/translator";
 
 export const Route = createFileRoute("/_authenticated/admin/novels/$slug/chapters_/$chapterId")({
@@ -69,7 +70,8 @@ function AdminEditChapterPage() {
     queryFn: async () => {
       const { data, error } = await supabase.from("chapters").select("*").eq("id", chapterId).maybeSingle();
       if (error) throw error;
-      return data as ChapterRecord | null;
+      if (!data) return null;
+      return await loadChapterBody(data as ChapterRecord & ChapterStorageRow) as ChapterRecord & ChapterStorageRow;
     },
   });
 
@@ -90,19 +92,15 @@ function AdminEditChapterPage() {
     mutationFn: async () => {
       const num = Number(number);
       if (!Number.isFinite(num)) throw new Error("Invalid chapter number");
-      const { error } = await supabase
-        .from("chapters")
-        .update({
-          number: num,
-          title: title.trim() || `Chapter ${num}`,
-          source_url: sourceUrl.trim() || null,
-          content_original: contentOriginal || null,
-          content_translated: contentTranslated || null,
-          ...summarizeChapter(contentOriginal, contentTranslated),
-          updated_at: new Date().toISOString(),
-        })
-        .eq("id", chapterId);
-      if (error) throw error;
+      if (!chapter) throw new Error("Chapter not loaded");
+      await saveChapterContentToR2({
+        novelId: chapter.novel_id,
+        number: num,
+        title: title.trim() || `Chapter ${num}`,
+        sourceUrl: sourceUrl.trim() || null,
+        original: contentOriginal || null,
+        translated: contentTranslated || null,
+      });
     },
     onSuccess: () => {
       toast.success("Chapter saved");
@@ -199,6 +197,16 @@ function AdminEditChapterPage() {
           </div>
 
           <div className="flex items-center gap-2">
+            {chapter.content_storage_path && chapter.content_storage_status === "r2" && <Button size="sm" variant="outline" onClick={async () => {
+              try {
+                const restored = await restoreChapterBodyToPostgres(chapter);
+                setContentOriginal(restored.original ?? "");
+                setContentTranslated(restored.translated ?? "");
+                queryClient.invalidateQueries({ queryKey: ["admin-chapter", chapterId] });
+                queryClient.invalidateQueries({ queryKey: ["admin-chapters", chapter.novel_id] });
+                toast.success("Chapter restored to Supabase. The R2 backup was retained.");
+              } catch (err) { toast.error(err instanceof Error ? err.message : "Could not restore chapter"); }
+            }}>Restore Postgres copy</Button>}
             <Link
               to="/novel/$slug/chapter/$number"
               params={{ slug, number }}
