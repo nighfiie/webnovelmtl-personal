@@ -2,10 +2,15 @@ import { SiteBrand } from "@/components/SiteBrand";
 import { ThemePicker } from "@/components/SiteTheme";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import { Settings, BookOpen, Edit3, ExternalLink, LogOut, Plus, ShieldAlert, Trash2, Upload } from "lucide-react";
+import { Settings, BookOpen, Edit3, ExternalLink, LogOut, Plus, ShieldAlert, Trash2, Upload, Database } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { JobActivity } from "@/components/admin/JobActivity";
+import type { JobLogEntry } from "@/lib/job-log";
+import { countLegacyChapters, loadLegacyChapterBatch, markChapterOffloaded } from "@/lib/chapter-storage";
+import { storeChapterContentInR2 } from "@/lib/chapter-content.functions";
+import { EMPTY_OFFLOAD_RESUME, parseOffloadResume, summarizeOffloadProgress, type OffloadResume } from "@/lib/all-novels-offload";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
@@ -77,6 +82,15 @@ function AdminNovelsPage() {
   const [form, setForm] = useState<NovelFormState>(EMPTY_FORM);
   const [tagDraft, setTagDraft] = useState("");
   const [siteImportOpen, setSiteImportOpen] = useState(false);
+  const offloadKey = "rn-all-novels-r2-offload:v1";
+  const [offloadState, setOffloadState] = useState<OffloadResume>(() => typeof window === "undefined" ? EMPTY_OFFLOAD_RESUME : parseOffloadResume(window.localStorage.getItem(offloadKey)) ?? EMPTY_OFFLOAD_RESUME);
+  const [offloadActive, setOffloadActive] = useState(false);
+  const [offloadProgress, setOffloadProgress] = useState<string | null>(null);
+  const [offloadLogs, setOffloadLogs] = useState<JobLogEntry[]>([]);
+  const offloadStopRef = useRef(false);
+  const offloadRunningRef = useRef(false);
+  const appendOffloadLog = (message: string, status: JobLogEntry["status"] = "info") => setOffloadLogs((entries) => [{ id: Date.now() + Math.random(), message, status }, ...entries].slice(0, 200));
+  const persistOffload = (next: OffloadResume) => { setOffloadState(next); localStorage.setItem(offloadKey, JSON.stringify(next)); };
 
   const { data: isAdmin, isLoading: roleLoading } = useQuery({
     queryKey: ["is-admin", user.id],
@@ -169,6 +183,80 @@ function AdminNovelsPage() {
     },
     onError: (err) => toast.error(err instanceof Error ? err.message : "Bulk update failed"),
   });
+
+  const runAllNovelsOffload = async (resume: boolean) => {
+    if (offloadRunningRef.current) return;
+    if (!resume && !window.confirm("Upload and verify legacy chapter bodies in private R2, then clear their Supabase text? Keep this admin page open; closing or sleeping the browser pauses the work.")) return;
+    offloadRunningRef.current = true;
+    offloadStopRef.current = false;
+    setOffloadActive(true);
+    let state = resume ? offloadState : { ...EMPTY_OFFLOAD_RESUME };
+    if (!resume) persistOffload(state);
+    const persist = (next: OffloadResume) => { state = next; persistOffload(next); };
+    try {
+      const totalResult = await supabase.from("novels").select("id", { count: "exact", head: true });
+      if (totalResult.error) throw totalResult.error;
+      const totalNovels = totalResult.count ?? 0;
+      appendOffloadLog(`Starting ordered scan of ${totalNovels} novels`);
+      let novelCursor = state.novelCursor;
+      let currentNovelId = state.currentNovelId;
+      let chapterCursor = state.chapterCursor;
+      while (!offloadStopRef.current) {
+        let query = supabase.from("novels").select("id, title").order("id", { ascending: true }).limit(50);
+        if (novelCursor) query = query.gt("id", novelCursor);
+        const { data: page, error } = await query;
+        if (error) throw error;
+        if (!page?.length) break;
+        for (const novel of page as Array<{ id: string; title: string }>) {
+          if (offloadStopRef.current) break;
+          if (currentNovelId && novel.id !== currentNovelId) continue;
+          currentNovelId = novel.id;
+          const total = await countLegacyChapters(novel.id);
+          appendOffloadLog(`${novel.title}: ${total} legacy chapter(s)`, "info");
+          try {
+            while (!offloadStopRef.current) {
+              const batch = await loadLegacyChapterBatch(novel.id, chapterCursor, 25);
+              if (!batch.length) break;
+              for (const chapter of batch) {
+                if (offloadStopRef.current) break;
+                let failure: string | null = null;
+                try {
+                  const stored = await storeChapterContentInR2({ data: { novelId: novel.id, chapterId: chapter.id, original: chapter.content_original, translated: chapter.content_translated, updatedAt: chapter.updated_at } });
+                  await markChapterOffloaded(chapter, stored.key);
+                  appendOffloadLog(`${novel.title} · Ch. ${chapter.number}: uploaded, verified, and cleared`, "success");
+                } catch (cause) {
+                  failure = cause instanceof Error ? cause.message : "Offload failed";
+                  appendOffloadLog(`${novel.title} · Ch. ${chapter.number}: ${failure}`, "error");
+                }
+                chapterCursor = chapter.id;
+                const failed = failure ? [...state.failed.filter((item) => item.chapterId !== chapter.id), { novelId: novel.id, chapterId: chapter.id, title: `${novel.title} · Ch. ${chapter.number}`, error: failure }] : state.failed;
+                persist({ ...state, novelCursor, currentNovelId, chapterCursor, processedChapters: state.processedChapters + 1, failed });
+                setOffloadProgress(`${novel.title} · ${state.processedChapters} chapters · ${state.failed.length} failed`);
+              }
+            }
+          } catch (cause) {
+            const message = cause instanceof Error ? cause.message : "Could not load chapter batch";
+            appendOffloadLog(`${novel.title}: ${message}`, "error");
+            persist({ ...state, novelCursor, currentNovelId, chapterCursor, failed: [...state.failed, { novelId: novel.id, chapterId: "batch", title: novel.title, error: message }] });
+          }
+          if (offloadStopRef.current) break;
+          novelCursor = novel.id;
+          chapterCursor = null;
+          currentNovelId = null;
+          persist({ ...state, novelCursor, chapterCursor, currentNovelId, completedNovels: state.completedNovels + 1 });
+          queryClient.invalidateQueries({ queryKey: ["admin-chapters", novel.id] });
+        }
+      }
+      setOffloadProgress(offloadStopRef.current ? `Stopped · ${summarizeOffloadProgress(state, totalNovels)}` : `Finished · ${summarizeOffloadProgress(state, totalNovels)}`);
+      appendOffloadLog(offloadStopRef.current ? "Stopped. Resume to continue; failed chapters remain listed for follow-up." : `Complete · ${summarizeOffloadProgress(state, totalNovels)}`, offloadStopRef.current ? "info" : "success");
+      queryClient.invalidateQueries({ queryKey: ["admin-novels"] });
+      queryClient.invalidateQueries({ queryKey: ["catalog", "public"] });
+      if (!offloadStopRef.current && state.failed.length === 0) { localStorage.removeItem(offloadKey); persistOffload(EMPTY_OFFLOAD_RESUME); }
+    } catch (cause) {
+      appendOffloadLog(cause instanceof Error ? cause.message : "All-novels offload paused", "error");
+      setOffloadProgress("Paused by an error. Resume to continue.");
+    } finally { offloadRunningRef.current = false; setOffloadActive(false); }
+  };
 
   const { edit: editSlug } = Route.useSearch();
   useEffect(() => {
@@ -289,6 +377,19 @@ function AdminNovelsPage() {
           </div>
         </div>
         <SiteImportDialog open={siteImportOpen} onOpenChange={setSiteImportOpen} />
+        <section className="mt-5 rounded-xl border border-destructive/40 bg-card p-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div><h2 className="font-semibold">Offload all novels to R2</h2><p className="mt-1 text-xs text-muted-foreground">Sequentially uploads legacy chapter bodies, verifies them, then clears Supabase text. Keep this page open; closing or sleeping the browser pauses processing.</p></div>
+            <div className="flex gap-2">
+              {!offloadActive && <Button variant="destructive" onClick={() => void runAllNovelsOffload(Boolean(offloadState.novelCursor || offloadState.currentNovelId))} className="gap-1.5"><Database className="h-4 w-4" />{offloadState.novelCursor || offloadState.currentNovelId ? "Resume offload" : "Offload all novels"}</Button>}
+              {offloadActive && <Button variant="outline" onClick={() => { offloadStopRef.current = true; }}>Stop</Button>}
+            </div>
+          </div>
+          {(offloadActive || offloadLogs.length > 0 || offloadState.failed.length > 0) && <div className="mt-4 space-y-3">
+            <JobActivity title="All-novels R2 offload" active={offloadActive} progress={offloadProgress ?? summarizeOffloadProgress(offloadState, novels.length)} entries={offloadLogs} onStop={() => { offloadStopRef.current = true; }} onDismiss={() => setOffloadLogs([])} />
+            {offloadState.failed.length > 0 && <div className="max-h-36 overflow-y-auto rounded-md border border-destructive/30 p-2 text-xs"><strong>{offloadState.failed.length} failed item(s) need follow-up</strong>{offloadState.failed.map((item) => <p key={`${item.novelId}:${item.chapterId}`} className="mt-1 text-destructive">{item.title}: {item.error}</p>)}</div>}
+          </div>}
+        </section>
 
         <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
           <Input
