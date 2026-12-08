@@ -40,7 +40,7 @@ export function BulkTranslationDialog(props: {
       </div><Button variant="outline" size="icon" title="Translation settings" onClick={props.onSettings}><Settings2 className="h-4 w-4" /></Button></div>
       <TranslationCleanupFields value={props.cleanup} onChange={props.onCleanupChange} />
       <label className="flex items-center gap-2 text-sm"><Checkbox checked={options.stopOnError} onCheckedChange={value => props.onOptionsChange({ ...options, stopOnError: value === true })} />Stop after a chapter fails</label>
-      {props.error ? <p role="alert" className="text-sm text-destructive">{props.error}</p> : <div role="status" className="border-y border-border py-3 text-sm"><strong>{props.targets} to translate</strong> · {props.matched} in scope<br /><span className="text-muted-foreground">{props.skipped} already translated skipped · {props.empty} without original text skipped</span></div>}
+      {props.error ? <p role="alert" className="text-sm text-destructive">{props.error}</p> : <div role="status" className="border-y border-border py-3 text-sm"><strong>{props.targets} chapters in scope</strong> · {props.matched} matching metadata rows<br /><span className="text-muted-foreground">Saved translations and empty originals are checked as each chapter is processed.</span></div>}
       {options.overwrite && <p className="text-sm text-destructive">Existing translations in this scope will be replaced.</p>}
       <div className="flex justify-end gap-2"><Button variant="outline" onClick={() => props.onOpenChange(false)}>Cancel</Button><Button disabled={props.loading || Boolean(props.error) || !props.targets} onClick={props.onStart}><Languages className="mr-2 h-4 w-4" />Start Translation</Button></div>
     </DialogContent>

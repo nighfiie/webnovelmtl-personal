@@ -5,8 +5,8 @@ export const DEFAULT_TRANSLATION_CLEANUP: TranslationCleanup = { exclusions: "",
 export interface TranslationCandidate {
   id: string;
   number: number;
-  content_original: string | null;
-  content_translated: string | null;
+  content_original?: string | null;
+  content_translated?: string | null;
 }
 
 export function planTranslation<T extends TranslationCandidate>(chapters: T[], options: {
@@ -19,9 +19,9 @@ export function planTranslation<T extends TranslationCandidate>(chapters: T[], o
   }
   const selected = new Set(options.selectedIds);
   const matched = chapters.filter(ch => options.scope === "all" || (options.scope === "selected" ? selected.has(ch.id) : ch.number >= from && ch.number <= to)).sort((a, b) => a.number - b.number);
-  const empty = matched.filter(ch => !ch.content_original?.trim());
-  const translated = matched.filter(ch => ch.content_original?.trim() && ch.content_translated?.trim());
-  const targets = matched.filter(ch => ch.content_original?.trim() && (options.overwrite || !ch.content_translated?.trim()));
+  const empty = matched.filter(ch => "content_original" in ch && !ch.content_original?.trim());
+  const translated = matched.filter(ch => "content_translated" in ch && ch.content_translated?.trim());
+  const targets = matched.filter(ch => (!("content_original" in ch) || Boolean(ch.content_original?.trim())) && (options.overwrite || !("content_translated" in ch && ch.content_translated?.trim())));
   return { matched, targets, empty, skippedTranslated: options.overwrite ? 0 : translated.length };
 }
 
