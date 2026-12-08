@@ -11,6 +11,7 @@ import { READER_FONTS, DEFAULT_READER, parseReaderSettings, formatTextLength, up
 import { Comments } from "@/components/social/Comments";
 import { supabase } from "@/integrations/supabase/client";
 import { splitParagraphs, type ChapterRecord, type NovelRecord } from "@/lib/novels";
+import { loadChapterBody, type ChapterStorageRow } from "@/lib/chapter-storage";
 
 type DisplayMode = "translated" | "original" | "both";
 
@@ -74,7 +75,8 @@ function ChapterReaderPage() {
         .eq("number", chapterNum)
         .maybeSingle();
       if (error) throw error;
-      return data as ChapterRecord | null;
+      if (!data) return null;
+      return await loadChapterBody(data as ChapterRecord & ChapterStorageRow) as ChapterRecord;
     },
   });
 
