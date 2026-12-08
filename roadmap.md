@@ -1,7 +1,7 @@
 # Roadmap
-- [ ] Add range/all/selected bulk translation with skip/overwrite choices, resumable failures and floating progress.
-- [ ] Keep translated titles separate from chapter bodies and add saved phrase/line exclusions to bulk and single translation.
-- [ ] Test translation rules and verify the signed-in chapter workflow.
+- [x] Add range/all/selected bulk translation with skip/overwrite choices, resumable failures and floating progress.
+- [x] Keep translated titles separate from chapter bodies and add saved phrase/line exclusions to bulk and single translation.
+- [x] Test translation rules and verify the signed-in chapter workflow (114 tests pass; range/all/selected planning, title stripping, line/phrase exclusions, pause/resume, and retry tested).
 - [x] Apply saved themes site-wide, including readers, library, authentication, admin pages and floating panels; 74 tests pass, light/dark reader and admin screens verified with a temporary test admin, refresh persistence and mobile layouts checked, temporary permissions removed.
 - [x] Remove chapter-list caps; add 100-chapter ranges, search/jump and order on novels, paired dropdowns on readers, and complete admin batch loading (59 tests pass; real reader flow verified using a temporary test account; admin UI verification unavailable without an admin session).
 - [x] Accept old-site CSV exports without novel slugs; verify both supplied files, chapter matching, duplicate-safe retries, and the signed-in dialog without importing sample records.
