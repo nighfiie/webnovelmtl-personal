@@ -18,7 +18,7 @@ export const Route = createFileRoute('/')({
 });
 function HomeHeading() {
   const { site_name, tagline } = useSiteSettings();
-  return <><h1 className="font-display-font text-2xl">{site_name}</h1>{tagline && <p className="mt-2 text-sm text-catalog-muted">{tagline}</p>}</>;
+  return <><h1 className="font-display-font text-2xl" suppressHydrationWarning>{site_name}</h1>{tagline && <p className="mt-2 text-sm text-catalog-muted" suppressHydrationWarning>{tagline}</p>}</>;
 }
 function HomePage() {
   const { data: { novels, chapters } } = useSuspenseQuery(publicCatalogOptions);
