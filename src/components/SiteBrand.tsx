@@ -9,7 +9,7 @@ export function SiteLogo({ className, iconClassName }: { className?: string | un
     ? <img src={logo_src} alt="" className={`${className} shrink-0 rounded object-contain`} />
     : <BookOpen className={`${className} shrink-0 ${iconClassName}`} aria-hidden />;
 }
-export function SiteName() { return <>{useSiteSettings().site_name}</>; }
+export function SiteName() { return <span suppressHydrationWarning>{useSiteSettings().site_name}</span>; }
 export function SiteBrand({ logoClassName, iconClassName }: { logoClassName?: string | undefined; iconClassName?: string | undefined }) {
   return <span className="inline-flex min-w-0 items-center gap-2"><SiteLogo className={logoClassName} iconClassName={iconClassName} /><span className="truncate"><SiteName /></span></span>;
 }
