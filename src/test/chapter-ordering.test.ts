@@ -1,24 +1,31 @@
 import { describe, expect, it } from "vitest";
-import { cascadeDisplayLabels, mapAppendImport, nextReadingOrder, resolveChapterRoute, sortByReadingOrder } from "@/lib/chapter-ordering";
+import { bulkChapterUpdateSchema, cascadeDisplayLabels, insertReadingOrder, mapAppendImport, nextReadingOrder, previousAndNext, resolveChapterRoute, resolveLegacyProgress, sortByReadingOrder, suggestDisplayLabel } from "@/lib/chapter-ordering";
 
 describe("chapter ordering and labels", () => {
-  it("allocates append positions independently from missing source numbering", () => {
-    const rows = mapAppendImport([{ value: "one", sourceNumber: 8 }, { value: "two" }], [{ id: "x", reading_order: 2000 }]);
+  it("allocates append positions irrespective of sparse source numbering", () => {
+    const rows = mapAppendImport([{ value: "one", sourceNumber: 8 }, { value: "two", sourceNumber: "" }], [{ id: "x", reading_order: 2000 }]);
     expect(rows.map(({ readingOrder, sourceNumber, displayNumber }) => [readingOrder, sourceNumber, displayNumber])).toEqual([[3000, "8", "8"], [4000, null, null]]);
   });
-
-  it("sorts by stable reading order and preserves distinct text labels", () => {
+  it("sorts by persisted order, not display/source labels", () => {
     expect(sortByReadingOrder([{ id: "b", reading_order: 2000, display_number: "50.2" }, { id: "a", reading_order: 1000, display_number: "Special" }]).map((chapter) => chapter.display_number)).toEqual(["Special", "50.2"]);
   });
-
-  it("cascades display labels without altering ordering fields", () => {
-    expect(cascadeDisplayLabels([{ display_number: "50" }, { display_number: "stale" }], 1, 50)).toEqual([{ display_number: "50" }, { display_number: "50" }]);
+  it("handles multipart/text labels and blank source suggestions", () => {
+    expect([suggestDisplayLabel("50.1", 1), suggestDisplayLabel("50.2", 2), suggestDisplayLabel("Special", 3), suggestDisplayLabel("", 4)]).toEqual(["50.1", "50.2", "Special", "4"]);
   });
-
-  it("resolves stable IDs and legacy number routes", () => {
-    const chapters = [{ id: "uuid-1", number: 12 }];
+  it("cascades labels without modifying identity or order", () => {
+    expect(cascadeDisplayLabels([{ id: "x", reading_order: 20, display_number: "50" }, { id: "y", reading_order: 30, display_number: "stale" }], 1, 51)).toEqual([{ id: "x", reading_order: 20, display_number: "50" }, { id: "y", reading_order: 30, display_number: "51" }]);
+  });
+  it("resolves stable/legacy references and neighbors in reading order", () => {
+    const chapters = [{ id: "uuid-1", number: 12, reading_order: 2000 }, { id: "uuid-2", number: 9, reading_order: 3000 }];
     expect(resolveChapterRoute(chapters, "uuid-1")).toBe(chapters[0]);
     expect(resolveChapterRoute(chapters, "12")).toBe(chapters[0]);
-    expect(nextReadingOrder([{ id: "x", reading_order: 2000 }])).toBe(3000);
+    expect(resolveLegacyProgress(chapters, null, 9)).toBe(chapters[1]);
+    expect(previousAndNext(chapters, "uuid-2").previous).toBe(chapters[0]);
+    expect(nextReadingOrder(chapters)).toBe(4000);
+    expect(insertReadingOrder(1000, 2000)).toBe(1500);
+    expect(insertReadingOrder(1000, 1001)).toBeNull();
+  });
+  it("rejects duplicate bulk IDs and order keys", () => {
+    expect(bulkChapterUpdateSchema.safeParse({ chapters: [{ id: "00000000-0000-4000-8000-000000000001", reading_order: 1, display_label: "50", source_number: null }, { id: "00000000-0000-4000-8000-000000000001", reading_order: 1, display_label: "50.1", source_number: null }] }).success).toBe(false);
   });
 });

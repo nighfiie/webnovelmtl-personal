@@ -17,10 +17,11 @@ export type ChapterDisplay = ChapterSummary & { groupName: string | null; displa
 
 export function presentChapters<T extends ChapterSummary & { classification?: string | null; display_label?: string | null }>(chapters: readonly T[], organization?: ChapterOrganization | null): (T & ChapterDisplay)[] {
   const config = organization ?? { mode: "flat" as const, groups: [] };
-  const sorted = [...chapters].sort((a, b) => a.number - b.number);
+  const sorted = [...chapters].sort((a, b) => (a.reading_order ?? a.number) - (b.reading_order ?? b.number));
   const counters = new Map<string, number>();
   return sorted.map((chapter) => {
-    const group = config.mode === "flat" ? undefined : [...config.groups].sort((a, b) => a.order - b.order).find((item) => chapter.number >= item.start && chapter.number <= item.end);
+    const position = chapter.reading_order ?? chapter.number;
+    const group = config.mode === "flat" ? undefined : [...config.groups].sort((a, b) => a.order - b.order).find((item) => position >= item.start && position <= item.end);
     const key = group?.name ?? "";
     counters.set(key, (counters.get(key) ?? 0) + 1);
     const displayNumber = config.mode === "reset" ? counters.get(key)! : chapter.number;

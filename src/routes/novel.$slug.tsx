@@ -171,7 +171,7 @@ function NovelDetailPage() {
               </p>
             )}
 
-            <NovelReadingStatus novelId={novel.id} slug={novel.slug} numbers={chapters.map(c => c.number)} loading={chaptersLoading || chaptersError} />
+            <NovelReadingStatus novelId={novel.id} slug={novel.slug} chapters={chapters} loading={chaptersLoading || chaptersError} />
 
             <div className="flex flex-wrap items-center gap-3 pt-2">
               {firstChapter && (

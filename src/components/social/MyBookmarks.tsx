@@ -38,7 +38,7 @@ export function MyBookmarks() {
           return <article key={b.id} className="flex min-w-0 gap-3 border-b border-border pb-4">
             <Link to="/novel/$slug" params={{ slug: n.slug }} className="w-20 shrink-0">{n.cover_url ? <img src={n.cover_url} alt={n.title} className="aspect-[2/3] w-full rounded-md object-cover" /> : <div className="aspect-[2/3] rounded-md bg-muted" />}</Link>
             <div className="min-w-0 flex-1 space-y-2"><Link to="/novel/$slug" params={{ slug: n.slug }} className="line-clamp-2 text-sm font-medium hover:text-primary">{n.title}</Link>
-              {p ? <Link to="/novel/$slug/chapter/$number" params={{ slug: n.slug, number: String(p.chapter_number) }} className="block text-xs text-primary">Continue · Ch. {p.chapter_number}</Link> : <p className="text-xs text-muted-foreground">Not started</p>}
+              {p ? <Link to="/novel/$slug/chapter/$number" params={{ slug: n.slug, number: p.chapter_id ?? String(p.chapter_number) }} className="block text-xs text-primary">Continue · Ch. {p.chapter_number}</Link> : <p className="text-xs text-muted-foreground">Not started</p>}
               <BookmarkButton novelId={b.novel_id} />
             </div>
           </article>;

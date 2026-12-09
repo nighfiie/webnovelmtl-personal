@@ -285,6 +285,7 @@ export type Database = {
       }
       reading_progress: {
         Row: {
+          chapter_id: string | null
           chapter_number: number
           novel_id: string
           updated_at: string
@@ -292,12 +293,14 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          chapter_id?: string | null
           chapter_number: number
           novel_id: string
           updated_at?: string
           user_id: string
         }
         Update: {
+          chapter_id?: string | null
           chapter_number?: number
           novel_id?: string
           updated_at?: string
@@ -309,6 +312,13 @@ export type Database = {
             columns: ["novel_id"]
             isOneToOne: false
             referencedRelation: "novels"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "reading_progress_chapter_id_fkey"
+            columns: ["chapter_id"]
+            isOneToOne: false
+            referencedRelation: "chapters"
             referencedColumns: ["id"]
           },
         ]

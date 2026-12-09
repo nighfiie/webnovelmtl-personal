@@ -1,6 +1,6 @@
 export const CHAPTER_RANGE_SIZE = 100;
 
-export type ChapterSummary = { id: string; number: number; title: string };
+export type ChapterSummary = { id: string; number: number; title: string; reading_order?: number; display_number?: string | null; source_number?: string | null };
 
 export function chapterRangeStart(number: number): number {
   return Math.max(1, Math.floor((number - 1) / CHAPTER_RANGE_SIZE) * CHAPTER_RANGE_SIZE + 1);

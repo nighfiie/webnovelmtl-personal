@@ -104,7 +104,7 @@ function ChapterReaderPage() {
     } catch { /* storage unavailable */ }
     supabase.auth.getUser().then(({ data }) => {
       if (!data.user) return;
-      void supabase.from("reading_progress").upsert({ user_id: data.user.id, novel_id: novel.id, chapter_number: chapter.number, updated_at: new Date().toISOString() }).then(({ error }) => {
+      void supabase.from("reading_progress").upsert({ user_id: data.user.id, novel_id: novel.id, chapter_id: chapter.id, chapter_number: chapter.number, updated_at: new Date().toISOString() }).then(({ error }) => {
         if (!error) {
           void queryClient.invalidateQueries({ queryKey: ["reader-library", data.user?.id] });
           void queryClient.invalidateQueries({ queryKey: ["profile-reading", data.user?.id] });
@@ -241,7 +241,7 @@ function ChapterReaderPage() {
               <Download className="h-4 w-4" />
             </button>
             {chapterListError ? <Button variant="outline" size="sm" onClick={() => void refetchChapterList()}>Retry chapter list</Button> : (
-              <ReaderChapterNavigation key={`${slug}:${chapter.number}`} chapters={chapterList} slug={slug} currentNumber={chapter.number} organization={novel.chapter_organization} />
+              <ReaderChapterNavigation key={`${slug}:${chapter.id}`} chapters={chapterList} slug={slug} currentId={chapter.id} organization={novel.chapter_organization} />
             )}
           </div>
         </div>

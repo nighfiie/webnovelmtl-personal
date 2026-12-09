@@ -67,7 +67,7 @@ async function readBookmarks(userId: string) {
 async function readProgress(userId: string) {
   const rows = [];
   for (let offset = 0; ; offset += 500) {
-    const { data, error } = await supabase.from('reading_progress').select('novel_id,chapter_number,updated_at').eq('user_id', userId).order('novel_id').range(offset, offset + 499);
+    const { data, error } = await supabase.from('reading_progress').select('novel_id,chapter_id,chapter_number,updated_at').eq('user_id', userId).order('novel_id').range(offset, offset + 499);
     if (error) throw error;
     rows.push(...data);
     if (data.length < 500) return rows;
