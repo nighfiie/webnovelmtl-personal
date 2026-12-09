@@ -71,6 +71,13 @@
       "when": 1796526154121,
       "tag": "0009_tighten_site_settings_and_logo_reads",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1796526154122,
+      "tag": "0010_chapter_organization",
+      "breakpoints": true
     }
   ]
 }

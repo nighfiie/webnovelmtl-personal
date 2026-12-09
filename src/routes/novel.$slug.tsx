@@ -201,7 +201,7 @@ function NovelDetailPage() {
           ) : chapters.length === 0 ? (
             <p className="mt-4 text-sm text-muted-foreground">No chapters available yet.</p>
           ) : (
-            <NovelChapterList key={novel.id} chapters={chapters} slug={novel.slug} />
+            <NovelChapterList key={novel.id} chapters={chapters} slug={novel.slug} organization={novel.chapter_organization} />
           )}
         </section>
         <Reviews novelId={novel.id} aggregate={novel} />

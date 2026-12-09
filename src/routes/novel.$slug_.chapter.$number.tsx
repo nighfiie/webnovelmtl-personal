@@ -12,6 +12,7 @@ import { Comments } from "@/components/social/Comments";
 import { supabase } from "@/integrations/supabase/client";
 import { splitParagraphs, type ChapterRecord, type NovelRecord } from "@/lib/novels";
 import { loadChapterBody, type ChapterStorageRow } from "@/lib/chapter-storage";
+import { formatChapterLabel, presentChapters } from "@/lib/chapter-organization";
 
 type DisplayMode = "translated" | "original" | "both";
 
@@ -153,6 +154,8 @@ function ChapterReaderPage() {
   }
 
   const isDual = novel.language_mode === "dual";
+  const presentation = presentChapters(chapterList, novel.chapter_organization).find((item) => item.number === chapter.number);
+  const chapterHeading = presentation ? formatChapterLabel(presentation, novel.chapter_organization?.mode ?? "flat") : `Chapter ${chapter.number}`;
   const translatedParas = splitParagraphs(chapter.content_translated);
   const originalParas = splitParagraphs(chapter.content_original);
   const maxPairs = Math.max(translatedParas.length, originalParas.length);
@@ -255,7 +258,7 @@ function ChapterReaderPage() {
               <Download className="h-4 w-4" />
             </button>
             {chapterListError ? <Button variant="outline" size="sm" onClick={() => void refetchChapterList()}>Retry chapter list</Button> : (
-              <ReaderChapterNavigation key={`${slug}:${chapter.number}`} chapters={chapterList} slug={slug} currentNumber={chapter.number} />
+              <ReaderChapterNavigation key={`${slug}:${chapter.number}`} chapters={chapterList} slug={slug} currentNumber={chapter.number} organization={novel.chapter_organization} />
             )}
           </div>
         </div>
@@ -285,7 +288,7 @@ function ChapterReaderPage() {
 
       <main className={`mx-auto px-4 py-8 ${effectiveMode === "both" ? "max-w-5xl" : "max-w-3xl"}`}>
         <div className="mb-8 border-b border-border pb-6 text-center">
-          <p className="text-xs uppercase tracking-wider text-primary">Chapter {chapter.number}</p>
+          <p className="text-xs uppercase tracking-wider text-primary">{chapterHeading}</p>
           <h1 className="mt-1 text-2xl font-bold text-foreground sm:text-3xl">{chapter.title}</h1>
           <p className="mt-2 text-xs text-muted-foreground">{statsText}</p>
         </div>

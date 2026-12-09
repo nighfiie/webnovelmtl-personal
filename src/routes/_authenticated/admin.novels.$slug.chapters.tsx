@@ -73,6 +73,8 @@ function AdminChaptersPage() {
   const [addOpen, setAddOpen] = useState(false);
   const [newNum, setNewNum] = useState("");
   const [newTitle, setNewTitle] = useState("");
+  const [newClassification, setNewClassification] = useState("");
+  const [newDisplayLabel, setNewDisplayLabel] = useState("");
   const [newOriginal, setNewOriginal] = useState("");
 
   // Importer Modal
@@ -189,12 +191,16 @@ function AdminChaptersPage() {
         original: newOriginal.trim() || null,
         translated: null,
       });
+      const { error } = await supabase.from("chapters").update({ classification: newClassification.trim() || null, display_label: newDisplayLabel.trim() || null }).eq("novel_id", novel.id).eq("number", num);
+      if (error) throw error;
     },
     onSuccess: () => {
       toast.success("Chapter added");
       setAddOpen(false);
       setNewNum("");
       setNewTitle("");
+      setNewClassification("");
+      setNewDisplayLabel("");
       setNewOriginal("");
       queryClient.invalidateQueries({ queryKey: ["admin-chapters", novel?.id] });
     },
@@ -974,6 +980,7 @@ function AdminChaptersPage() {
                 <Input value={newTitle} onChange={(e) => setNewTitle(e.target.value)} className="mt-1 bg-background border-border" required />
               </div>
             </div>
+            <div className="grid gap-3 sm:grid-cols-2"><div><Label>Classification</Label><input list="new-chapter-classifications" value={newClassification} onChange={(event) => setNewClassification(event.target.value)} placeholder="Optional label" className="mt-1 w-full rounded-md border border-border bg-background p-2 text-sm" /><datalist id="new-chapter-classifications">{["Prologue", "Interlude", "Author’s Note", "Illustration", "Epilogue", "Bonus"].map((label) => <option key={label} value={label} />)}</datalist></div><div><Label>Custom display label</Label><Input value={newDisplayLabel} onChange={(event) => setNewDisplayLabel(event.target.value)} placeholder="Optional" /></div></div>
             <div>
               <Label>Original Content</Label>
               <Textarea value={newOriginal} onChange={(e) => setNewOriginal(e.target.value)} rows={8} className="mt-1 bg-background border-border" />

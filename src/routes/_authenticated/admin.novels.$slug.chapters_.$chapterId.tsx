@@ -43,6 +43,8 @@ function AdminEditChapterPage() {
 
   const [number, setNumber] = useState("1");
   const [title, setTitle] = useState("");
+  const [classification, setClassification] = useState("");
+  const [displayLabel, setDisplayLabel] = useState("");
   const [sourceUrl, setSourceUrl] = useState("");
   const [contentOriginal, setContentOriginal] = useState("");
   const [contentTranslated, setContentTranslated] = useState("");
@@ -79,6 +81,8 @@ function AdminEditChapterPage() {
     if (chapter) {
       setNumber(String(chapter.number));
       setTitle(chapter.title);
+      setClassification(chapter.classification ?? "");
+      setDisplayLabel(chapter.display_label ?? "");
       setSourceUrl(chapter.source_url ?? "");
       setContentOriginal(chapter.content_original ?? "");
       setContentTranslated(chapter.content_translated ?? "");
@@ -101,6 +105,8 @@ function AdminEditChapterPage() {
         original: contentOriginal || null,
         translated: contentTranslated || null,
       });
+      const { error } = await supabase.from("chapters").update({ classification: classification.trim() || null, display_label: displayLabel.trim() || null }).eq("id", chapter.id);
+      if (error) throw error;
     },
     onSuccess: () => {
       toast.success("Chapter saved");
@@ -246,6 +252,10 @@ function AdminEditChapterPage() {
               className="mt-1 bg-background border-border"
             />
           </div>
+        </div>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div><Label>Classification</Label><input list="chapter-classifications" value={classification} onChange={(event) => setClassification(event.target.value)} placeholder="Choose or type a label" className="mt-1 w-full rounded-md border border-border bg-background p-2 text-sm" /><datalist id="chapter-classifications">{["Prologue", "Interlude", "Author’s Note", "Illustration", "Epilogue", "Bonus"].map((item) => <option key={item} value={item} />)}</datalist></div>
+          <div><Label>Custom display label (optional)</Label><Input value={displayLabel} onChange={(event) => setDisplayLabel(event.target.value)} placeholder="Overrides classification/title in lists" /></div>
         </div>
 
         {/* Single Fetch & Single Translate Toolbar */}
