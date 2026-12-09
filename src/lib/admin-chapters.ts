@@ -2,10 +2,18 @@ import { queryOptions } from "@tanstack/react-query";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { supabase } from "@/integrations/supabase/client";
 import type { ChapterSummaryCache } from "@/lib/chapter-summary";
+import { bulkChapterUpdateSchema } from "@/lib/chapter-ordering";
+
+export async function updateChaptersInBulk(novelId: string, input: unknown) {
+  const payload = bulkChapterUpdateSchema.parse(input);
+  const db = supabase as unknown as SupabaseClient;
+  const { error } = await db.rpc("bulk_update_chapters", { p_novel_id: novelId, p_chapters: payload.chapters });
+  if (error) throw error;
+}
 
 export const ADMIN_CHAPTER_PAGE_SIZE = 100;
 export type AdminChapterFilter = "all" | "translated" | "untranslated";
-export type ChapterMetadata = { id: string; novel_id: string; number: number; reading_order: number; source_number: string | null; display_number: string | null; title: string };
+export type ChapterMetadata = { id: string; novel_id: string; number: number; reading_order: number; source_number: string | null; display_number: string | null; display_label?: string | null; title: string };
 export type AdminChapterRow = ChapterMetadata & ChapterSummaryCache;
 
 const summaryDb = supabase as unknown as SupabaseClient;
@@ -48,13 +56,13 @@ export function adminChapterPageOptions(novelId: string, page: number, search: s
 export async function loadChapterMetadata(novelId: string, selectedIds?: string[]): Promise<ChapterMetadata[]> {
   if (selectedIds) {
     if (!selectedIds.length) return [];
-    const { data, error } = await supabase.from("chapters").select("id, novel_id, number, reading_order, source_number, display_number, title").eq("novel_id", novelId).in("id", selectedIds).order("reading_order", { ascending: true });
+    const { data, error } = await supabase.from("chapters").select("id, novel_id, number, reading_order, source_number, display_number, display_label, title").eq("novel_id", novelId).in("id", selectedIds).order("reading_order", { ascending: true });
     if (error) throw error;
     return (data ?? []) as ChapterMetadata[];
   }
   const rows: ChapterMetadata[] = [];
   for (let from = 0; ; from += 1000) {
-    const { data, error } = await supabase.from("chapters").select("id, novel_id, number, reading_order, source_number, display_number, title").eq("novel_id", novelId).order("reading_order", { ascending: true }).range(from, from + 999);
+    const { data, error } = await supabase.from("chapters").select("id, novel_id, number, reading_order, source_number, display_number, display_label, title").eq("novel_id", novelId).order("reading_order", { ascending: true }).range(from, from + 999);
     if (error) throw error;
     rows.push(...(data ?? []) as ChapterMetadata[]);
     if ((data?.length ?? 0) < 1000) return rows;

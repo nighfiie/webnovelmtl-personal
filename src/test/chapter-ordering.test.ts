@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bulkChapterUpdateSchema, cascadeDisplayLabels, insertReadingOrder, mapAppendImport, nextReadingOrder, previousAndNext, resolveChapterRoute, resolveLegacyProgress, sortByReadingOrder, suggestDisplayLabel } from "@/lib/chapter-ordering";
+import { allocateAppendOrders, buildBulkUpdatePayload, bulkChapterUpdateSchema, cascadeDisplayLabels, insertReadingOrder, mapAppendImport, nextReadingOrder, previousAndNext, resolveChapterRoute, resolveLegacyProgress, sortByReadingOrder, suggestDisplayLabel } from "@/lib/chapter-ordering";
 
 describe("chapter ordering and labels", () => {
   it("allocates append positions irrespective of sparse source numbering", () => {
@@ -25,7 +25,20 @@ describe("chapter ordering and labels", () => {
     expect(insertReadingOrder(1000, 2000)).toBe(1500);
     expect(insertReadingOrder(1000, 1001)).toBeNull();
   });
+  it("allocates successful imports contiguously after failures are excluded", () => {
+    expect(allocateAppendOrders(["saved-a", "saved-b"], [{ id: "old", reading_order: 1000 }])).toEqual([
+      { value: "saved-a", reading_order: 2000 },
+      { value: "saved-b", reading_order: 3000 },
+    ]);
+  });
+  it("builds a validated, collision-safe order payload", () => {
+    const payload = buildBulkUpdatePayload([
+      { id: "a", reading_order: 1000, display_label: null, display_number: "1", source_number: null },
+      { id: "b", reading_order: 2000, display_label: null, display_number: "2", source_number: "2" },
+    ], ["b", "a"]);
+    expect(payload.chapters.map((chapter) => [chapter.id, chapter.reading_order])).toEqual([["b", 1000], ["a", 2000]]);
+  });
   it("rejects duplicate bulk IDs and order keys", () => {
-    expect(bulkChapterUpdateSchema.safeParse({ chapters: [{ id: "00000000-0000-4000-8000-000000000001", reading_order: 1, display_label: "50", source_number: null }, { id: "00000000-0000-4000-8000-000000000001", reading_order: 1, display_label: "50.1", source_number: null }] }).success).toBe(false);
+    expect(bulkChapterUpdateSchema.safeParse({ chapters: [{ id: "00000000-0000-4000-8000-000000000001", reading_order: 1, display_label: "50", display_number: "50", source_number: null }, { id: "00000000-0000-4000-8000-000000000001", reading_order: 1, display_label: "50.1", display_number: "50.1", source_number: null }] }).success).toBe(false);
   });
 });

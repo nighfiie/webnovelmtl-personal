@@ -2,7 +2,7 @@ import { z } from "zod";
 
 export const chapterLabelSchema = z.string().trim().max(80).nullable();
 export const bulkChapterUpdateSchema = z.object({
-  chapters: z.array(z.object({ id: z.string().uuid(), reading_order: z.number().int().nonnegative(), display_label: chapterLabelSchema, source_number: z.string().trim().max(120).nullable() })).min(1),
+  chapters: z.array(z.object({ id: z.string().uuid(), reading_order: z.number().int().nonnegative(), display_label: chapterLabelSchema, display_number: chapterLabelSchema, source_number: z.string().trim().max(120).nullable() })).min(1),
 }).superRefine(({ chapters }, ctx) => {
   if (new Set(chapters.map((chapter) => chapter.id)).size !== chapters.length) ctx.addIssue({ code: "custom", message: "Chapter IDs must be unique", path: ["chapters"] });
   if (new Set(chapters.map((chapter) => chapter.reading_order)).size !== chapters.length) ctx.addIssue({ code: "custom", message: "Reading orders must be unique", path: ["chapters"] });
@@ -18,6 +18,21 @@ export function nextReadingOrder(chapters: readonly OrderedChapter[]): number {
   return chapters.reduce((highest, chapter) => Math.max(highest, chapter.reading_order), 0) + 1000;
 }
 
+export function allocateAppendOrders<T>(rows: readonly T[], existing: readonly OrderedChapter[]): Array<{ value: T; reading_order: number }> {
+  const first = nextReadingOrder(existing);
+  return rows.map((value, index) => ({ value, reading_order: first + index * 1000 }));
+}
+
+export function buildBulkUpdatePayload<T extends { id: string; reading_order: number; display_label?: string | null; display_number?: string | null; source_number?: string | null }>(chapters: readonly T[], orderedIds: readonly string[]) {
+  const byId = new Map(chapters.map((chapter) => [chapter.id, chapter]));
+  if (new Set(orderedIds).size !== orderedIds.length || orderedIds.some((id) => !byId.has(id))) throw new Error("Selected chapter order is invalid");
+  if (orderedIds.length !== chapters.length) throw new Error("Every selected chapter must appear in the proposed order");
+  return bulkChapterUpdateSchema.parse({ chapters: orderedIds.map((id, index) => {
+    const chapter = byId.get(id)!;
+    return { id, reading_order: (index + 1) * 1000, display_label: chapter.display_label ?? null, display_number: chapter.display_number ?? null, source_number: chapter.source_number ?? null };
+  }) });
+}
+
 export function insertReadingOrder(before: number, after: number): number | null {
   return after - before > 1 ? Math.floor((before + after) / 2) : null;
 }
@@ -30,6 +45,11 @@ export function parseSourceNumber(source: string | number | null | undefined): s
 
 export function suggestDisplayLabel(sourceNumber: string | number | null | undefined, fallback: number): string {
   return parseSourceNumber(sourceNumber) ?? String(fallback);
+}
+
+export function detectSourceNumber(title: string): string | null {
+  const match = title.match(/(?:chapter|chap\.?|ch\.?|第)\s*([\d]+(?:\.[\d]+)?(?:[-–][\d]+)?)/i);
+  return match?.[1] ?? null;
 }
 
 export function cascadeDisplayLabels<T extends { display_number: string | null }>(chapters: readonly T[], start: number, firstLabel: number): T[] {

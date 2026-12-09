@@ -692,7 +692,7 @@ function AdminNovelsPage() {
               <select aria-label="Chapter organization mode" className="w-full rounded-md border border-border bg-background p-2 text-sm" value={organization.mode} onChange={(event) => setOrganization((value) => ({ ...value, mode: event.target.value as ChapterOrganization["mode"] }))}>
                 <option value="flat">Flat list</option><option value="continuous">Groups, continuous numbering</option><option value="reset">Groups, restart display numbering</option>
               </select>
-              {organization.mode !== "flat" && <p className="text-xs text-muted-foreground">Ranges use canonical chapter numbers (including sparse numbers). Unmatched chapters remain outside named groups.</p>}
+              {organization.mode !== "flat" && <p className="text-xs text-muted-foreground">Ranges mark positions in reading order, not chapter labels. Existing saved numeric ranges are retained as-is; unmatched chapters remain outside named groups.</p>}
               {organization.groups.map((group, index) => <div key={`${group.order}-${index}`} className="grid grid-cols-2 gap-2 rounded border border-border p-2 sm:grid-cols-5">
                 <Input aria-label="Group name" placeholder="Volume name" value={group.name} onChange={(event) => setOrganization((value) => ({ ...value, groups: value.groups.map((item, i) => i === index ? { ...item, name: event.target.value } : item) }))} />
                 <Input aria-label="Group starts at chapter number" type="number" placeholder="From" value={group.start} onChange={(event) => setOrganization((value) => ({ ...value, groups: value.groups.map((item, i) => i === index ? { ...item, start: Number(event.target.value) } : item) }))} />

@@ -91,27 +91,35 @@ export function SiteImportDialog({ open, onOpenChange }: { open: boolean; onOpen
 
     setProgress("Checking for chapters already on the site...");
     const existingKeys = new Set<string>();
+    const latestOrderByNovel = new Map<string, number>();
     const novelIds = [...new Set(matched.map((c) => c.novel_id))];
     for (const nid of novelIds) {
-      const ex = await fetchAll<{ number: number }>((a, b) => supabase.from("chapters").select("number").eq("novel_id", nid).range(a, b));
-      ex.forEach((c) => existingKeys.add(chapterKey(nid, c.number)));
+      const ex = await fetchAll<{ number: number; reading_order: number }>((a, b) => supabase.from("chapters").select("number, reading_order").eq("novel_id", nid).range(a, b));
+      ex.forEach((c) => { existingKeys.add(chapterKey(nid, c.number)); latestOrderByNovel.set(nid, Math.max(latestOrderByNovel.get(nid) ?? 0, c.reading_order)); });
     }
     const dupCount = matched.filter((c) => existingKeys.has(chapterKey(c.novel_id, c.number))).length;
     const toWrite = mode === "update" ? matched : matched.filter((c) => !existingKeys.has(chapterKey(c.novel_id, c.number)));
+    const preview = toWrite.slice(0, 20).map((chapter) => `${chapter.title}: source ${chapter.number} → display ${chapter.number}`).join("\\n");
+    if (toWrite.length && !window.confirm(`Review source numbers and proposed display labels (${toWrite.length} rows):\\n\\n${preview}${toWrite.length > 20 ? "\\n…" : ""}\\n\\nContinue import?`)) return ["Import cancelled during review"];
+    const appendedByNovel = new Map<string, number>();
 
     const size = 10;
     for (let i = 0; i < toWrite.length; i += size) {
       const batch = toWrite.slice(i, i + size);
       setProgress(`Saving chapters ${i + 1}–${Math.min(i + batch.length, toWrite.length)} of ${toWrite.length} to R2...`);
       for (const chapter of batch) {
+        const isNew = !existingKeys.has(chapterKey(chapter.novel_id, chapter.number));
+        const appended = appendedByNovel.get(chapter.novel_id) ?? 0;
         await saveChapterContentToR2({
           novelId: chapter.novel_id,
           number: chapter.number,
           title: chapter.title,
           sourceUrl: chapter.source_url,
+          ...(isNew ? { readingOrder: (latestOrderByNovel.get(chapter.novel_id) ?? 0) + (appended + 1) * 1000, sourceNumber: String(chapter.number), displayNumber: String(chapter.number) } : {}),
           original: chapter.content_original,
           translated: chapter.content_translated,
         });
+        if (isNew) appendedByNovel.set(chapter.novel_id, appended + 1);
       }
     }
     return [
