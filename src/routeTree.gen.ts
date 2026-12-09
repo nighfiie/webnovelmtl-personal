@@ -23,6 +23,7 @@ import { Route as NovelSlugRouteImport } from './routes/novel.$slug'
 import { Route as Show_allCategoriesRouteImport } from './routes/show_all_.categories'
 import { Route as AuthenticatedAdminIndexRouteImport } from './routes/_authenticated/admin.index'
 import { Route as AuthenticatedAdminSettingsRouteImport } from './routes/_authenticated/admin.settings'
+import { Route as ApiPublicIngestChapterRouteImport } from './routes/api/public/ingest-chapter'
 import { Route as NovelSlugChapterNumberRouteImport } from './routes/novel.$slug_.chapter.$number'
 import { Route as AuthenticatedAdminNovelsSlugChaptersRouteImport } from './routes/_authenticated/admin.novels.$slug.chapters'
 import { Route as AuthenticatedAdminNovelsSlugChaptersChapterIdRouteImport } from './routes/_authenticated/admin.novels.$slug.chapters_.$chapterId'
@@ -97,6 +98,11 @@ const AuthenticatedAdminSettingsRoute =
     path: '/settings',
     getParentRoute: () => AuthenticatedAdminRoute,
   } as any)
+const ApiPublicIngestChapterRoute = ApiPublicIngestChapterRouteImport.update({
+  id: '/api/public/ingest-chapter',
+  path: '/api/public/ingest-chapter',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const NovelSlugChapterNumberRoute = NovelSlugChapterNumberRouteImport.update({
   id: '/novel/$slug_/chapter/$number',
   path: '/novel/$slug/chapter/$number',
@@ -128,6 +134,7 @@ export interface FileRoutesByFullPath {
   '/novel/$slug': typeof NovelSlugRoute
   '/show_all/categories': typeof Show_allCategoriesRoute
   '/admin/settings': typeof AuthenticatedAdminSettingsRoute
+  '/api/public/ingest-chapter': typeof ApiPublicIngestChapterRoute
   '/admin/': typeof AuthenticatedAdminIndexRoute
   '/novel/$slug/chapter/$number': typeof NovelSlugChapterNumberRoute
   '/admin/novels/$slug/chapters': typeof AuthenticatedAdminNovelsSlugChaptersRoute
@@ -145,6 +152,7 @@ export interface FileRoutesByTo {
   '/novel/$slug': typeof NovelSlugRoute
   '/show_all/categories': typeof Show_allCategoriesRoute
   '/admin/settings': typeof AuthenticatedAdminSettingsRoute
+  '/api/public/ingest-chapter': typeof ApiPublicIngestChapterRoute
   '/admin': typeof AuthenticatedAdminIndexRoute
   '/novel/$slug/chapter/$number': typeof NovelSlugChapterNumberRoute
   '/admin/novels/$slug/chapters': typeof AuthenticatedAdminNovelsSlugChaptersRoute
@@ -165,6 +173,7 @@ export interface FileRoutesById {
   '/novel/$slug': typeof NovelSlugRoute
   '/show_all_/categories': typeof Show_allCategoriesRoute
   '/_authenticated/admin/settings': typeof AuthenticatedAdminSettingsRoute
+  '/api/public/ingest-chapter': typeof ApiPublicIngestChapterRoute
   '/_authenticated/admin/': typeof AuthenticatedAdminIndexRoute
   '/novel/$slug_/chapter/$number': typeof NovelSlugChapterNumberRoute
   '/_authenticated/admin/novels/$slug/chapters': typeof AuthenticatedAdminNovelsSlugChaptersRoute
@@ -185,6 +194,7 @@ export interface FileRouteTypes {
     | '/novel/$slug'
     | '/show_all/categories'
     | '/admin/settings'
+    | '/api/public/ingest-chapter'
     | '/admin/'
     | '/novel/$slug/chapter/$number'
     | '/admin/novels/$slug/chapters'
@@ -202,6 +212,7 @@ export interface FileRouteTypes {
     | '/novel/$slug'
     | '/show_all/categories'
     | '/admin/settings'
+    | '/api/public/ingest-chapter'
     | '/admin'
     | '/novel/$slug/chapter/$number'
     | '/admin/novels/$slug/chapters'
@@ -221,6 +232,7 @@ export interface FileRouteTypes {
     | '/novel/$slug'
     | '/show_all_/categories'
     | '/_authenticated/admin/settings'
+    | '/api/public/ingest-chapter'
     | '/_authenticated/admin/'
     | '/novel/$slug_/chapter/$number'
     | '/_authenticated/admin/novels/$slug/chapters'
@@ -238,6 +250,7 @@ export interface RootRouteChildren {
   UpdatesRoute: typeof UpdatesRoute
   NovelSlugRoute: typeof NovelSlugRoute
   Show_allCategoriesRoute: typeof Show_allCategoriesRoute
+  ApiPublicIngestChapterRoute: typeof ApiPublicIngestChapterRoute
   NovelSlugChapterNumberRoute: typeof NovelSlugChapterNumberRoute
 }
 
@@ -341,6 +354,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedAdminSettingsRouteImport
       parentRoute: typeof AuthenticatedAdminRoute
     }
+    '/api/public/ingest-chapter': {
+      id: '/api/public/ingest-chapter'
+      path: '/api/public/ingest-chapter'
+      fullPath: '/api/public/ingest-chapter'
+      preLoaderRoute: typeof ApiPublicIngestChapterRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/novel/$slug_/chapter/$number': {
       id: '/novel/$slug_/chapter/$number'
       path: '/novel/$slug/chapter/$number'
@@ -408,6 +428,7 @@ const rootRouteChildren: RootRouteChildren = {
   UpdatesRoute: UpdatesRoute,
   NovelSlugRoute: NovelSlugRoute,
   Show_allCategoriesRoute: Show_allCategoriesRoute,
+  ApiPublicIngestChapterRoute: ApiPublicIngestChapterRoute,
   NovelSlugChapterNumberRoute: NovelSlugChapterNumberRoute,
 }
 export const routeTree = rootRouteImport
