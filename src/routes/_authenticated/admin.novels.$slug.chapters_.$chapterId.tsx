@@ -41,10 +41,12 @@ function AdminEditChapterPage() {
   const { slug, chapterId } = Route.useParams();
   const queryClient = useQueryClient();
 
-  const [number, setNumber] = useState("1");
   const [title, setTitle] = useState("");
   const [classification, setClassification] = useState("");
   const [displayLabel, setDisplayLabel] = useState("");
+  const [displayNumber, setDisplayNumber] = useState("");
+  const [sourceNumber, setSourceNumber] = useState("");
+  const [readingOrder, setReadingOrder] = useState("");
   const [sourceUrl, setSourceUrl] = useState("");
   const [contentOriginal, setContentOriginal] = useState("");
   const [contentTranslated, setContentTranslated] = useState("");
@@ -79,10 +81,12 @@ function AdminEditChapterPage() {
 
   useEffect(() => {
     if (chapter) {
-      setNumber(String(chapter.number));
       setTitle(chapter.title);
       setClassification(chapter.classification ?? "");
       setDisplayLabel(chapter.display_label ?? "");
+      setDisplayNumber(chapter.display_number ?? "");
+      setSourceNumber(chapter.source_number ?? "");
+      setReadingOrder(String(chapter.reading_order ?? chapter.number * 1000));
       setSourceUrl(chapter.source_url ?? "");
       setContentOriginal(chapter.content_original ?? "");
       setContentTranslated(chapter.content_translated ?? "");
@@ -94,18 +98,18 @@ function AdminEditChapterPage() {
 
   const saveMutation = useMutation({
     mutationFn: async () => {
-      const num = Number(number);
-      if (!Number.isFinite(num)) throw new Error("Invalid chapter number");
+      const order = Number(readingOrder);
+      if (!Number.isSafeInteger(order) || order < 1) throw new Error("Reading order must be a positive integer");
       if (!chapter) throw new Error("Chapter not loaded");
       await saveChapterContentToR2({
         novelId: chapter.novel_id,
-        number: num,
-        title: title.trim() || `Chapter ${num}`,
+        number: chapter.number,
+        title: title.trim() || `Chapter ${chapter.number}`,
         sourceUrl: sourceUrl.trim() || null,
         original: contentOriginal || null,
         translated: contentTranslated || null,
       });
-      const { error } = await supabase.from("chapters").update({ classification: classification.trim() || null, display_label: displayLabel.trim() || null }).eq("id", chapter.id);
+      const { error } = await supabase.from("chapters").update({ classification: classification.trim() || null, display_label: displayLabel.trim() || null, display_number: displayNumber.trim() || null, source_number: sourceNumber.trim() || null, reading_order: order }).eq("id", chapter.id);
       if (error) throw error;
     },
     onSuccess: () => {
@@ -198,7 +202,7 @@ function AdminEditChapterPage() {
             </Link>
             <span className="text-sm text-muted-foreground">/</span>
             <span className="text-sm font-medium text-foreground truncate max-w-xs">
-              Edit Ch. {number}
+              Edit Ch. {chapter?.display_number ?? chapter?.number}
             </span>
           </div>
 
@@ -215,7 +219,7 @@ function AdminEditChapterPage() {
             }}>Restore Postgres copy</Button>}
             <Link
               to="/novel/$slug/chapter/$number"
-              params={{ slug, number }}
+              params={{ slug, number: chapter.id }}
               className="inline-flex items-center gap-1.5 rounded-md border border-border px-3 py-1.5 text-xs text-foreground hover:bg-muted"
             >
               <ExternalLink className="h-3.5 w-3.5" /> Reader View
@@ -235,14 +239,9 @@ function AdminEditChapterPage() {
       <main className="mx-auto max-w-6xl px-4 py-6 space-y-6">
         <div className="grid gap-4 sm:grid-cols-[120px_1fr]">
           <div>
-            <Label>Chapter #</Label>
-            <Input
-              type="number"
-              step="any"
-              value={number}
-              onChange={(e) => setNumber(e.target.value)}
-              className="mt-1 bg-background border-border"
-            />
+            <Label>Reading order</Label>
+            <Input type="number" step="1" value={readingOrder} onChange={(event) => setReadingOrder(event.target.value)} className="mt-1 bg-background border-border" />
+            <p className="mt-1 text-xs text-muted-foreground">Legacy route number: {chapter.number} (unchanged)</p>
           </div>
           <div>
             <Label>Title</Label>
@@ -255,7 +254,9 @@ function AdminEditChapterPage() {
         </div>
         <div className="grid gap-3 sm:grid-cols-2">
           <div><Label>Classification</Label><input list="chapter-classifications" value={classification} onChange={(event) => setClassification(event.target.value)} placeholder="Choose or type a label" className="mt-1 w-full rounded-md border border-border bg-background p-2 text-sm" /><datalist id="chapter-classifications">{["Prologue", "Interlude", "Author’s Note", "Illustration", "Epilogue", "Bonus"].map((item) => <option key={item} value={item} />)}</datalist></div>
-          <div><Label>Custom display label (optional)</Label><Input value={displayLabel} onChange={(event) => setDisplayLabel(event.target.value)} placeholder="Overrides classification/title in lists" /></div>
+          <div><Label>Custom title label (optional)</Label><Input value={displayLabel} onChange={(event) => setDisplayLabel(event.target.value)} placeholder="Additional presentation text" /></div>
+          <div><Label>Display number / label</Label><Input value={displayNumber} onChange={(event) => setDisplayNumber(event.target.value)} placeholder="50.1, Special, or other text" /></div>
+          <div><Label>Source number</Label><Input value={sourceNumber} onChange={(event) => setSourceNumber(event.target.value)} placeholder="As provided by source" /></div>
         </div>
 
         {/* Single Fetch & Single Translate Toolbar */}

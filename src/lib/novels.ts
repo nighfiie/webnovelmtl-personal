@@ -60,6 +60,9 @@ export interface ChapterRecord {
   source_url: string | null;
   classification?: string | null;
   display_label?: string | null;
+  reading_order?: number;
+  source_number?: string | null;
+  display_number?: string | null;
   created_at: string;
   updated_at: string;
 }

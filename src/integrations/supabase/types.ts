@@ -82,6 +82,9 @@ export type Database = {
           content_translated: string | null
           classification: string | null
           display_label: string | null
+          display_number: string | null
+          reading_order: number
+          source_number: string | null
           created_at: string
           id: string
           novel_id: string
@@ -96,6 +99,9 @@ export type Database = {
           content_translated?: string | null
           classification?: string | null
           display_label?: string | null
+          display_number?: string | null
+          reading_order?: number
+          source_number?: string | null
           created_at?: string
           id?: string
           novel_id: string
@@ -109,6 +115,9 @@ export type Database = {
           content_translated?: string | null
           classification?: string | null
           display_label?: string | null
+          display_number?: string | null
+          reading_order?: number
+          source_number?: string | null
           created_at?: string
           id?: string
           novel_id?: string
