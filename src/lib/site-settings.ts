@@ -14,12 +14,13 @@ export interface SiteSettings {
   logo_path: string | null;
   kofi_username: string | null;
   patreon_username: string | null;
+  admin_chapter_navigation_autosave: boolean;
 }
 export interface ResolvedSiteSettings extends SiteSettings { logo_src: string | null }
 
 export const DEFAULT_SITE_SETTINGS: ResolvedSiteSettings = {
   site_name: DEFAULT_SITE_NAME, tagline: DEFAULT_TAGLINE, logo_url: null, logo_path: null,
-  kofi_username: null, patreon_username: null, logo_src: null,
+  kofi_username: null, patreon_username: null, admin_chapter_navigation_autosave: false, logo_src: null,
 };
 
 const USERNAME = /^[A-Za-z0-9_-]{1,60}$/;
@@ -32,7 +33,7 @@ export function normalizeCreatorHandle(value: string, host: 'ko-fi.com' | 'patre
   return v;
 }
 
-export type SiteSettingsInput = { site_name: string; tagline: string; logo_url: string; kofi_username: string; patreon_username: string };
+export type SiteSettingsInput = { site_name: string; tagline: string; logo_url: string; kofi_username: string; patreon_username: string; admin_chapter_navigation_autosave?: boolean };
 export function validateSiteSettings(input: SiteSettingsInput):
   { ok: true; value: Omit<SiteSettings, 'logo_path'> } | { ok: false; error: string } {
   const site_name = input.site_name.trim().replace(/\s+/g, ' ');
@@ -46,7 +47,7 @@ export function validateSiteSettings(input: SiteSettingsInput):
   if (kofi && !USERNAME.test(kofi)) return { ok: false, error: 'Ko-fi username can only use letters, numbers, - and _.' };
   const patreon = normalizeCreatorHandle(input.patreon_username, 'patreon.com');
   if (patreon && !USERNAME.test(patreon)) return { ok: false, error: 'Patreon username can only use letters, numbers, - and _.' };
-  return { ok: true, value: { site_name, tagline, logo_url: logo_url || null, kofi_username: kofi || null, patreon_username: patreon || null } };
+  return { ok: true, value: { site_name, tagline, logo_url: logo_url || null, kofi_username: kofi || null, patreon_username: patreon || null, admin_chapter_navigation_autosave: input.admin_chapter_navigation_autosave ?? false } };
 }
 
 export function validateLogoFile(file: { size: number; type: string }): string | null {
@@ -73,7 +74,7 @@ export const siteSettingsOptions = queryOptions({
   staleTime: 5 * 60_000,
   queryFn: async (): Promise<ResolvedSiteSettings> => {
     const { data, error } = await supabase.from('site_settings')
-      .select('site_name, tagline, logo_url, logo_path, kofi_username, patreon_username').eq('id', 1).maybeSingle();
+      .select('site_name, tagline, logo_url, logo_path, kofi_username, patreon_username, admin_chapter_navigation_autosave').eq('id', 1).maybeSingle();
     if (error || !data) return DEFAULT_SITE_SETTINGS;
     let logo_src = data.logo_url;
     if (data.logo_path) {

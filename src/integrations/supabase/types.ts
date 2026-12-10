@@ -371,6 +371,7 @@ export type Database = {
       }
       site_settings: {
         Row: {
+          admin_chapter_navigation_autosave: boolean
           id: number
           kofi_username: string | null
           logo_path: string | null
@@ -382,6 +383,7 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          admin_chapter_navigation_autosave?: boolean
           id?: number
           kofi_username?: string | null
           logo_path?: string | null
@@ -392,6 +394,7 @@ export type Database = {
           updated_at?: string
         }
         Update: {
+          admin_chapter_navigation_autosave?: boolean
           id?: number
           kofi_username?: string | null
           logo_path?: string | null
