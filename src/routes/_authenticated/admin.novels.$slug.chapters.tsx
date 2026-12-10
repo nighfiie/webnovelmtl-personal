@@ -26,7 +26,7 @@ import { BulkTranslationDialog, type BulkTranslationOptions } from "@/components
 import { useTranslationCleanup } from "@/hooks/use-translation-cleanup";
 import { cleanTranslationBody, planTranslation } from "@/lib/translation-job";
 import { countUnscannedSummaries, formatCachedLength, loadUnscannedSummaryBatch, summarizeChapter, updateChapterSummary } from "@/lib/chapter-summary";
-import { countLegacyChapters, deleteChaptersAndContent, loadChapterForProcessing, loadLegacyChapterBatch, markChapterOffloaded, saveChapterContentToR2 } from "@/lib/chapter-storage";
+import { countLegacyChapters, deleteChaptersAndContent, loadChapterForProcessing, loadLegacyChapterBatch, markChapterOffloaded, saveChapterContentToR2, updateChapterNumberSafely } from "@/lib/chapter-storage";
 import { deleteChapterContentFromR2, storeChapterContentInR2 } from "@/lib/chapter-content.functions";
 import { adminChapterPageOptions, chapterPageCount, loadChapterMetadata, updateChaptersInBulk, ADMIN_CHAPTER_PAGE_SIZE, type AdminChapterRow, type ChapterMetadata } from "@/lib/admin-chapters";
 import { detectSourceNumber, nextReadingOrder, suggestDisplayLabel } from "@/lib/chapter-ordering";
@@ -212,7 +212,10 @@ function AdminChaptersPage() {
   });
 
   const deleteMutation = useMutation({
-    mutationFn: async (ids: string[]) => deleteChaptersAndContent(ids),
+    mutationFn: async ({ ids, compact }: { ids: string[]; compact: boolean }) => {
+      if (!novel) throw new Error("Novel not loaded");
+      return deleteChaptersAndContent(ids, novel.id, compact);
+    },
     onSuccess: (orphanedObjects) => {
       toast.success(orphanedObjects ? `Deleted chapters. ${orphanedObjects} R2 object(s) could not be cleaned up.` : "Deleted selected chapter(s)");
       setSelectedIds([]);
@@ -248,16 +251,9 @@ function AdminChaptersPage() {
   });
 
   const quickEditMutation = useMutation({
-    mutationFn: async ({ ch, num, title }: { ch: AdminChapterRow; num: number; title: string }) => {
+    mutationFn: async ({ ch, num, title, shift }: { ch: AdminChapterRow; num: number; title: string; shift: boolean }) => {
       if (!novel) throw new Error("Novel not loaded");
-      const { data: existing, error: lookupError } = await supabase.from("chapters").select("id").eq("novel_id", novel.id).eq("number", num).neq("id", ch.id).maybeSingle();
-      if (lookupError) throw lookupError;
-      if (existing) await renumberSubsequentChapters(novel.id, num, ch.id);
-      const { error } = await supabase
-        .from("chapters")
-        .update({ number: num, title, updated_at: new Date().toISOString() })
-        .eq("id", ch.id);
-      if (error) throw error;
+      await updateChapterNumberSafely({ novelId: novel.id, chapterId: ch.id, number: num, title, shift });
     },
     onSuccess: () => {
       toast.success("Chapter updated");
@@ -279,25 +275,6 @@ function AdminChaptersPage() {
     setEditTitle("");
   };
 
-  const renumberSubsequentChapters = async (novelId: string, newNumber: number, excludeId: string) => {
-    const { data: conflicting, error } = await supabase
-      .from("chapters")
-      .select("id, number, title")
-      .eq("novel_id", novelId)
-      .gte("number", newNumber)
-      .neq("id", excludeId)
-      .order("number", { ascending: true });
-    if (error) throw error;
-    if (!conflicting?.length) return;
-    const updates = conflicting.map((ch, index) => ({
-      id: ch.id,
-      novel_id: novelId,
-      title: ch.title,
-      number: newNumber + 1 + index,
-    }));
-    const { error: updateError } = await supabase.from("chapters").upsert(updates);
-    if (updateError) throw updateError;
-  };
 
   const handleQuickSave = async (ch: AdminChapterRow) => {
     if (!novel) return;
@@ -307,7 +284,16 @@ function AdminChaptersPage() {
       return;
     }
     const title = editTitle.trim() || `Chapter ${num}`;
-    await quickEditMutation.mutateAsync({ ch, num, title });
+    const { data: collision, error } = await supabase.from("chapters").select("id, reading_order").eq("novel_id", novel.id).eq("number", num).neq("id", ch.id).maybeSingle();
+    if (error) { toast.error(error.message); return; }
+    let shift = false;
+    if (collision) {
+      const selected = window.confirm(`Chapter ${num} is already used. OK shifts the conflicting chapter sequence forward in reading order and normalizes its canonical/display numbers. Cancel leaves this chapter unchanged.`);
+      if (!selected) return;
+      if (ch.reading_order >= collision.reading_order) { toast.error("The occupied chapter is not later in reading order, so it cannot be shifted safely."); return; }
+      shift = true;
+    }
+    await quickEditMutation.mutateAsync({ ch, num, title, shift });
   };
 
   const handleUrlImport = async () => {
@@ -818,8 +804,9 @@ function AdminChaptersPage() {
               disabled={bulkTranslating}
               className="h-7 text-xs gap-1"
               onClick={() => {
-                if (window.confirm(`Delete ${selectedIds.length} selected chapter(s)?`)) {
-                  deleteMutation.mutate(selectedIds);
+                const choice = window.prompt(`Delete ${selectedIds.length} selected chapter(s)?\n\nType GAP to delete and leave numbering gaps, or CASCADE to delete and renumber all remaining chapters by reading order. Cascade updates canonical/display numbers; reading order and source metadata stay unchanged.`, "GAP");
+                if (choice?.toUpperCase() === "GAP" || choice?.toUpperCase() === "CASCADE") {
+                  deleteMutation.mutate({ ids: selectedIds, compact: choice.toUpperCase() === "CASCADE" });
                 }
               }}
             >
@@ -960,9 +947,8 @@ function AdminChaptersPage() {
                             <button
                               type="button"
                               onClick={() => {
-                                if (window.confirm(`Delete Chapter ${ch.number}?`)) {
-                                  deleteMutation.mutate([ch.id]);
-                                }
+                                const choice = window.prompt(`Delete Chapter ${ch.number}? Type GAP to preserve numbering gaps or CASCADE to normalize all remaining numbers by reading order. Reading order and source metadata remain unchanged.`, "GAP");
+                                if (choice?.toUpperCase() === "GAP" || choice?.toUpperCase() === "CASCADE") deleteMutation.mutate({ ids: [ch.id], compact: choice.toUpperCase() === "CASCADE" });
                               }}
                               className="rounded-md p-1.5 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
                               title="Delete chapter"
