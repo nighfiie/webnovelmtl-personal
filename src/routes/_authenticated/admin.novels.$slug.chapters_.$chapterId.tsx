@@ -22,6 +22,9 @@ import { cleanTranslationBody } from "@/lib/translation-job";
 import { summarizeChapter, updateChapterSummary } from "@/lib/chapter-summary";
 import { loadChapterBody, restoreChapterBodyToPostgres, saveChapterContentToR2, type ChapterStorageRow } from "@/lib/chapter-storage";
 import { translateChapterText, type TranslationEngine } from "@/lib/translator";
+import { siteSettingsOptions } from "@/lib/site-settings";
+import { chapterNavigationNeighbors, orderChapterNavigation, type ChapterNavigationItem } from "@/lib/admin-chapter-navigation";
+import { useNavigate } from "@tanstack/react-router";
 
 export const Route = createFileRoute("/_authenticated/admin/novels/$slug/chapters_/$chapterId")({
   head: () => ({
@@ -40,6 +43,24 @@ export const Route = createFileRoute("/_authenticated/admin/novels/$slug/chapter
 function AdminEditChapterPage() {
   const { slug, chapterId } = Route.useParams();
   const queryClient = useQueryClient();
+  const navigate = useNavigate();
+  const { data: siteSettings } = useQuery(siteSettingsOptions);
+  const { data: navigationChapters = [] } = useQuery({
+    queryKey: ["admin-chapter-navigation", slug],
+    queryFn: async () => {
+      const { data: novelRow, error: novelError } = await supabase.from("novels").select("id").eq("slug", slug).single();
+      if (novelError) throw novelError;
+      const rows: ChapterNavigationItem[] = [];
+      for (let from = 0; ; from += 1000) {
+        const { data, error } = await supabase.from("chapters").select("id, number, reading_order, title, display_number").eq("novel_id", novelRow.id).order("reading_order", { ascending: true }).range(from, from + 999);
+        if (error) throw error;
+        rows.push(...(data ?? []) as ChapterNavigationItem[]);
+        if (!data || data.length < 1000) return orderChapterNavigation(rows);
+      }
+    },
+  });
+  const [jumpQuery, setJumpQuery] = useState("");
+  const [navigating, setNavigating] = useState(false);
 
   const [title, setTitle] = useState("");
   const [classification, setClassification] = useState("");
@@ -237,6 +258,28 @@ function AdminEditChapterPage() {
       </header>
 
       <main className="mx-auto max-w-6xl px-4 py-6 space-y-6">
+        {(() => {
+          const { previous, next, index } = chapterNavigationNeighbors(navigationChapters, chapter.id);
+          const matches = navigationChapters.filter(item => [String(item.number), item.display_number ?? "", item.title].some(label => label.toLowerCase().includes(jumpQuery.trim().toLowerCase())));
+          const go = async (target: ChapterNavigationItem) => {
+            if (navigating || saveMutation.isPending) return;
+            setNavigating(true);
+            try {
+              if (siteSettings?.admin_chapter_navigation_autosave) await saveMutation.mutateAsync();
+              await navigate({ to: "/admin/novels/$slug/chapters/$chapterId", params: { slug, chapterId: target.id } });
+            } catch { /* saveMutation displays the save error */ } finally { setNavigating(false); }
+          };
+          return <section className="flex flex-wrap items-center gap-2 rounded-lg border border-border bg-card p-3">
+            <Button variant="outline" disabled={!previous || navigating} onClick={() => previous && void go(previous)}>Previous</Button>
+            <span className="text-xs text-muted-foreground">{index >= 0 ? `${index + 1} of ${navigationChapters.length}` : ""}</span>
+            <Button variant="outline" disabled={!next || navigating} onClick={() => next && void go(next)}>Next</Button>
+            <div className="min-w-56 flex-1">
+              <Input aria-label="Search chapters to jump to" value={jumpQuery} onChange={event => setJumpQuery(event.target.value)} placeholder="Jump by chapter number or title" />
+              {jumpQuery.trim() && <div className="mt-1 max-h-48 overflow-auto rounded-md border border-border bg-popover">{matches.map(item => <button key={item.id} className="block w-full px-3 py-2 text-left text-sm hover:bg-muted" onClick={() => void go(item)}>{item.display_number ?? item.number} · {item.title} <span className="text-muted-foreground">(#{item.number})</span></button>)}</div>}
+            </div>
+            {!siteSettings?.admin_chapter_navigation_autosave && <span className="w-full text-xs text-muted-foreground">Navigate-only mode: unsaved edits will be discarded when you switch chapters.</span>}
+          </section>;
+        })()}
         <div className="grid gap-4 sm:grid-cols-[120px_1fr]">
           <div>
             <Label>Reading order</Label>

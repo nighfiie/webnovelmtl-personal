@@ -27,14 +27,14 @@ function SiteSettingsPage() {
   const isAdmin = useIsAdmin();
   const queryClient = useQueryClient();
   const { data: settings, isLoading } = useQuery(siteSettingsOptions);
-  const [form, setForm] = useState<SiteSettingsInput>({ site_name: "", tagline: "", logo_url: "", kofi_username: "", patreon_username: "" });
+  const [form, setForm] = useState<SiteSettingsInput>({ site_name: "", tagline: "", logo_url: "", kofi_username: "", patreon_username: "", admin_chapter_navigation_autosave: false });
   const [logoFile, setLogoFile] = useState<File | null>(null);
   const [removeUpload, setRemoveUpload] = useState(false);
   const [preview, setPreview] = useState<string | null>(null);
 
   useEffect(() => {
     if (!settings) return;
-    setForm({ site_name: settings.site_name, tagline: settings.tagline, logo_url: settings.logo_url ?? "", kofi_username: settings.kofi_username ?? "", patreon_username: settings.patreon_username ?? "" });
+    setForm({ site_name: settings.site_name, tagline: settings.tagline, logo_url: settings.logo_url ?? "", kofi_username: settings.kofi_username ?? "", patreon_username: settings.patreon_username ?? "", admin_chapter_navigation_autosave: settings.admin_chapter_navigation_autosave ?? false });
   }, [settings]);
   useEffect(() => {
     if (!logoFile) { setPreview(null); return; }
@@ -104,6 +104,10 @@ function SiteSettingsPage() {
               <p className="text-xs text-muted-foreground">PNG, JPG, WebP, SVG or GIF up to 2 MB. Square images look best. It is also used as the browser tab icon.</p>
               <div className="grid gap-1.5"><Label htmlFor="logo-url">Or logo link (used when no file is uploaded)</Label><Input id="logo-url" type="url" value={form.logo_url} onChange={set("logo_url")} placeholder="https://…" /></div>
             </div>
+          </section>
+          <section className="grid gap-4 rounded-xl border border-border bg-card p-5">
+            <h2 className="font-semibold">Chapter editor navigation</h2>
+            <label className="flex items-start gap-3 text-sm"><input type="checkbox" className="mt-1" checked={form.admin_chapter_navigation_autosave} onChange={e => setForm(f => ({ ...f, admin_chapter_navigation_autosave: e.target.checked }))} /><span><strong>Save edits before navigating</strong><span className="block text-xs text-muted-foreground">When off (default), changing chapters navigates immediately and discards unsaved edits.</span></span></label>
           </section>
           <section className="grid gap-4 rounded-xl border border-border bg-card p-5">
             <h2 className="font-semibold">Creator support</h2>

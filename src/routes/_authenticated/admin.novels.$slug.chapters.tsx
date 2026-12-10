@@ -710,6 +710,8 @@ function AdminChaptersPage() {
             <span className="text-sm font-medium text-foreground truncate max-w-xs">{novel?.title ?? slug}</span>
           </div>
           <div className="flex flex-wrap items-center gap-2">
+            <Link to="/admin" search={{ edit: slug }} className="inline-flex items-center rounded-md border border-border px-3 py-1.5 text-xs hover:bg-muted">Edit Novel</Link>
+            <Link to="/novel/$slug" params={{ slug }} className="inline-flex items-center rounded-md border border-border px-3 py-1.5 text-xs hover:bg-muted">Reader View</Link>
             <Button size="sm" variant="outline" onClick={() => setLlmOpen(true)} className="border-border gap-1.5 text-xs">
               <Settings2 className="h-3.5 w-3.5" /> Translation Settings
             </Button>
