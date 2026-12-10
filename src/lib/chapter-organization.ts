@@ -13,21 +13,24 @@ export const chapterOrganizationSchema = z.object({ mode: z.enum(ORGANIZATION_MO
   if (new Set(groups.map((group) => group.order)).size !== groups.length) ctx.addIssue({ code: "custom", message: "Group order must be unique", path: ["groups"] });
 });
 export type ChapterOrganization = z.infer<typeof chapterOrganizationSchema>;
-export type ChapterDisplay = ChapterSummary & { groupName: string | null; displayNumber: number; classification: string | null; label: string };
+export type ChapterDisplay = ChapterSummary & { position: number; groupName: string | null; displayNumber: number; classification: string | null; label: string };
 
 export function presentChapters<T extends ChapterSummary & { classification?: string | null; display_label?: string | null }>(chapters: readonly T[], organization?: ChapterOrganization | null): (T & ChapterDisplay)[] {
   const config = organization ?? { mode: "flat" as const, groups: [] };
-  const sorted = [...chapters].sort((a, b) => (a.reading_order ?? a.number) - (b.reading_order ?? b.number));
+  const sorted = [...chapters].sort(
+    (a, b) => (a.reading_order ?? a.number) - (b.reading_order ?? b.number) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
+  );
+  const orderedGroups = config.mode === "flat" ? [] : [...config.groups].sort((a, b) => a.order - b.order);
   const counters = new Map<string, number>();
-  return sorted.map((chapter) => {
-    const position = chapter.reading_order ?? chapter.number;
-    const group = config.mode === "flat" ? undefined : [...config.groups].sort((a, b) => a.order - b.order).find((item) => position >= item.start && position <= item.end);
+  return sorted.map((chapter, index) => {
+    const position = index + 1;
+    const group = orderedGroups.find((item) => position >= item.start && position <= item.end);
     const key = group?.name ?? "";
     counters.set(key, (counters.get(key) ?? 0) + 1);
     const displayNumber = config.mode === "reset" ? counters.get(key)! : chapter.number;
     const classification = chapter.classification?.trim() || null;
     const label = chapter.display_label?.trim() || (classification ? `${classification}: ${chapter.title}` : chapter.title);
-    return { ...chapter, groupName: group?.name ?? null, displayNumber, classification, label };
+    return { ...chapter, position, groupName: group?.name ?? null, displayNumber, classification, label };
   });
 }
 

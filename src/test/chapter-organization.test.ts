@@ -8,18 +8,29 @@ describe("chapter organization", () => {
     expect(chapterOrganizationSchema.safeParse({ mode: "reset", groups: [{ name: "One", start: 1, end: 10, order: 0 }, { name: "Two", start: 9, end: 20, order: 1 }] }).success).toBe(false);
     expect(chapterOrganizationSchema.safeParse({ mode: "reset", groups: [{ name: "Bad", start: 4, end: 3, order: 0 }] }).success).toBe(false);
   });
-  it("preserves flat numbering and derives reset labels across sparse ranges", () => {
+  it("preserves flat numbering and derives reset labels from sequential positions", () => {
     expect(presentChapters(chapters)[1]?.number).toBe(8);
-    const result = presentChapters(chapters, { mode: "reset", groups: [{ name: "Volume I", start: 1, end: 10, order: 0 }, { name: "Volume II", start: 11, end: 30, order: 1 }] });
+    const result = presentChapters(chapters, { mode: "reset", groups: [{ name: "Volume I", start: 1, end: 2, order: 0 }, { name: "Volume II", start: 3, end: 4, order: 1 }] });
     expect(result.map((item) => item.displayNumber)).toEqual([1, 2, 1]);
     expect(formatChapterLabel(result[2]!, "reset")).toContain("Volume II · Author’s Note · Ch. 1");
   });
-  it("uses reading-order positions for group boundaries and falls back to legacy numbers", () => {
-    const configured = { mode: "continuous" as const, groups: [{ name: "Volume A", start: 1000, end: 2500, order: 0 }] };
-    const ordered = presentChapters([{ id: "old", number: 88, title: "Legacy", reading_order: 2000 }, { id: "later", number: 4, title: "Later", reading_order: 3000 }], configured);
-    expect(ordered.map((chapter) => chapter.groupName)).toEqual(["Volume A", null]);
-    const legacy = presentChapters([{ id: "legacy", number: 8, title: "Legacy" }], { mode: "continuous", groups: [{ name: "Old volume", start: 1, end: 10, order: 0 }] });
-    expect(legacy[0]?.groupName).toBe("Old volume");
+  it("assigns sequential positions in reading order regardless of reading-order spacing", () => {
+    const result = presentChapters([
+      { id: "b", number: 2, title: "Second", reading_order: 2000 },
+      { id: "a", number: 1, title: "First", reading_order: 1000 },
+      { id: "c", number: 3, title: "Third", reading_order: 3000 },
+    ]);
+    expect(result.map((chapter) => chapter.id)).toEqual(["a", "b", "c"]);
+    expect(result.map((chapter) => chapter.position)).toEqual([1, 2, 3]);
+  });
+  it("matches groups by sequential position rather than reading_order", () => {
+    const result = presentChapters(
+      Array.from({ length: 12 }, (_, index) => ({ id: `chapter-${index + 1}`, number: index + 1, title: `Chapter ${index + 1}`, reading_order: (index + 1) * 1000 })),
+      { mode: "continuous", groups: [{ name: "First ten", start: 1, end: 10, order: 0 }] },
+    );
+    expect(result.slice(0, 10).every((chapter) => chapter.groupName === "First ten")).toBe(true);
+    expect(result[10]?.groupName).toBeNull();
+    expect(result[11]?.groupName).toBeNull();
   });
   it("uses stored custom labels", () => {
     const item = presentChapters([{ ...chapters[0]!, display_label: "Opening" }])[0]!;

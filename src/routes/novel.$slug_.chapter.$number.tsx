@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { ArrowLeft, ChevronLeft, ChevronRight, Columns2, Download, Languages, List, Minus, Plus, Type, Pencil } from "lucide-react";
 import { useIsAdmin } from "@/hooks/use-is-admin";
 import { chapterListOptions } from "@/lib/chapter-list";
+import { resolveChapterSelector } from "@/lib/chapter-navigation";
 import { ReaderChapterNavigation } from "@/components/ChapterNavigation";
 import { Button } from "@/components/ui/button";
 import { READER_FONTS, DEFAULT_READER, parseReaderSettings, formatTextLength, upsertProgress, PROGRESS_KEY, type ReaderSettings, type ProgressEntry } from "@/lib/catalog";
@@ -68,14 +69,15 @@ function ChapterReaderPage() {
     enabled: Boolean(novel?.id),
     queryFn: async () => {
       if (!novel) return null;
-      const byId = await supabase.from("chapters").select("*").eq("novel_id", novel.id).eq("id", number).maybeSingle();
-      if (byId.error) throw byId.error;
-      const legacyNumber = Number(number);
-      const result = byId.data ?? (Number.isFinite(legacyNumber)
-        ? (await supabase.from("chapters").select("*").eq("novel_id", novel.id).eq("number", legacyNumber).maybeSingle()).data
-        : null);
-      if (!result) return null;
-      return await loadChapterBody(result as ChapterRecord & ChapterStorageRow) as ChapterRecord;
+      const lookup = resolveChapterSelector(number);
+      if (!lookup) return null;
+      const base = supabase.from("chapters").select("*").eq("novel_id", novel.id);
+      const { data, error } = lookup.column === "id"
+        ? await base.eq("id", lookup.value).maybeSingle()
+        : await base.eq("number", lookup.value).maybeSingle();
+      if (error) throw error;
+      if (!data) return null;
+      return await loadChapterBody(data as ChapterRecord & ChapterStorageRow) as ChapterRecord;
     },
   });
 
@@ -138,7 +140,7 @@ function ChapterReaderPage() {
 
   const isDual = novel.language_mode === "dual";
   const presentation = presentChapters(chapterList, novel.chapter_organization).find((item) => item.id === chapter.id);
-  const chapterHeading = chapter.display_number ?? (presentation ? formatChapterLabel(presentation, novel.chapter_organization?.mode ?? "flat") : `Chapter ${chapter.number}`);
+  const chapterHeading = presentation ? formatChapterLabel(presentation, novel.chapter_organization?.mode ?? "flat") : `Chapter ${chapter.number}`;
   const translatedParas = splitParagraphs(chapter.content_translated);
   const originalParas = splitParagraphs(chapter.content_original);
   const maxPairs = Math.max(translatedParas.length, originalParas.length);

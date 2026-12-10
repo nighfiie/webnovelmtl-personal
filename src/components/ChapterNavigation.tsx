@@ -13,7 +13,7 @@ const chapterKey = (chapter: ChapterMeta) => chapter.id;
 const chapterPresentationNumber = (chapter: ChapterMeta) => chapter.display_number ?? chapter.display_label ?? String(chapter.number);
 
 function RangeSelect({ ranges, value, onChange }: { ranges: number[]; value: number; onChange: (value: number) => void }) {
-  return <Select value={String(value)} onValueChange={(next) => onChange(Number(next))}><SelectTrigger aria-label="Chapter range" className="w-36 shrink-0 bg-background text-foreground"><SelectValue /></SelectTrigger><SelectContent className="bg-background text-foreground">{ranges.map((start) => <SelectItem key={start} value={String(start)}>{start}–{start + CHAPTER_RANGE_SIZE - 1}</SelectItem>)}</SelectContent></Select>;
+  return <Select value={String(value)} onValueChange={(next) => onChange(Number(next))}><SelectTrigger aria-label="Chapter range" className="w-36 shrink-0 bg-background text-foreground"><SelectValue /></SelectTrigger><SelectContent className="bg-background text-foreground">{ranges.map((start) => <SelectItem key={start} value={String(start)}>Ch {start}–{start + CHAPTER_RANGE_SIZE - 1}</SelectItem>)}</SelectContent></Select>;
 }
 
 export function NovelChapterList({ chapters, slug, organization }: { chapters: ChapterMeta[]; slug: string; organization?: OrganizationProp }) {
@@ -28,10 +28,10 @@ export function NovelChapterList({ chapters, slug, organization }: { chapters: C
   const query = search.trim().toLowerCase();
   const matching = presented.filter((chapter) => !query || `${chapter.title} ${chapter.label} ${chapter.classification ?? ""} ${chapter.number} ${chapter.display_number ?? ""} ${chapter.source_number ?? ""}`.toLowerCase().includes(query));
   const grouped = config.mode !== "flat";
-  const selections: (number | string)[] = grouped ? [...new Set(matching.map((chapter) => chapter.groupName ?? "Ungrouped"))] : chapterRanges(matching);
+  const selections: (number | string)[] = grouped ? [...new Set(matching.map((chapter) => chapter.groupName ?? "Ungrouped"))] : chapterRanges(matching, (chapter) => chapter.position);
   if (order === "newest") selections.reverse();
   const active = selectedRange !== null && selections.includes(selectedRange) ? selectedRange : selections[0];
-  const visible = matching.filter((chapter) => !selections.length || (active === "Ungrouped" ? !chapter.groupName : grouped ? chapter.groupName === active : chapterRangeStart(chapter.number) === active)).sort((a, b) => order === "newest" ? (b.reading_order ?? b.number) - (a.reading_order ?? a.number) : (a.reading_order ?? a.number) - (b.reading_order ?? b.number));
+  const visible = matching.filter((chapter) => !selections.length || (active === "Ungrouped" ? !chapter.groupName : grouped ? chapter.groupName === active : chapterRangeStart(chapter.position) === active)).sort((a, b) => order === "newest" ? b.position - a.position : a.position - b.position);
   const chapterLabel = (chapter: typeof presented[number]) => chapter.display_number || formatChapterLabel(chapter, config.mode);
   return <div className="mt-4 space-y-4"><div className="flex flex-wrap items-center gap-2"><div className="relative min-w-0 flex-1 basis-48"><Search className="absolute left-3 top-3 h-3.5 w-3.5 text-muted-foreground" /><Input aria-label="Search chapters" placeholder="Search chapters" value={search} onChange={(event) => { setSearch(event.target.value); setSelectedRange(null); }} className="pl-9" /></div>
     {selections.length > 0 && <Select value={String(active)} onValueChange={(value) => setSelectedRange(grouped ? value : Number(value))}><SelectTrigger aria-label={grouped ? "Chapter group" : "Chapter range"} className="w-40"><SelectValue /></SelectTrigger><SelectContent>{selections.map((item) => <SelectItem key={item} value={String(item)}>{grouped ? item : `${item}–${Number(item) + CHAPTER_RANGE_SIZE - 1}`}</SelectItem>)}</SelectContent></Select>}
@@ -43,19 +43,21 @@ export function NovelChapterList({ chapters, slug, organization }: { chapters: C
 }
 
 export function ReaderChapterNavigation({ chapters, slug, currentId, organization }: { chapters: ChapterMeta[]; slug: string; currentId: string; organization?: OrganizationProp }) {
-  const current = chapters.find((chapter) => chapter.id === currentId);
-  const [range, setRange] = useState(chapterRangeStart(current?.reading_order ?? current?.number ?? 1));
-  const navigate = useNavigate();
   const config = organization ?? { mode: "flat" as const, groups: [] };
-  const presented = presentChapters(chapters, config);
+  const presented = useMemo(() => presentChapters(chapters, config), [chapters, config]);
+  const current = presented.find((chapter) => chapter.id === currentId);
+  const defaultRange = chapterRangeStart(current?.position ?? 1);
+  const [range, setRange] = useState(defaultRange);
+  const navigate = useNavigate();
   const grouped = config.mode !== "flat";
   const groups = grouped ? [...new Set(presented.map((chapter) => chapter.groupName ?? "Ungrouped"))] : [];
   const [selectedGroup, setSelectedGroup] = useState<string | null>(null);
-  const activeGroup = selectedGroup ?? presented.find((chapter) => chapter.id === currentId)?.groupName ?? "Ungrouped";
-  const ranges = chapterRanges(presented.map((chapter) => ({ number: chapter.reading_order ?? chapter.number })));
-  const visible = grouped ? presented.filter((chapter) => (chapter.groupName ?? "Ungrouped") === activeGroup) : chaptersInRange(presented.map((chapter) => ({ ...chapter, number: chapter.reading_order ?? chapter.number })), range);
+  const activeGroup = selectedGroup ?? current?.groupName ?? "Ungrouped";
+  const ranges = chapterRanges(presented, (chapter) => chapter.position);
+  const activeRange = ranges.includes(range) ? range : defaultRange;
+  const visible = grouped ? presented.filter((chapter) => (chapter.groupName ?? "Ungrouped") === activeGroup) : chaptersInRange(presented, activeRange, (chapter) => chapter.position);
   if (!chapters.length) return null;
-  return <div className="flex w-full min-w-0 items-center gap-2 sm:w-auto">{grouped ? <Select value={activeGroup} onValueChange={(name) => { setSelectedGroup(name); const first = presented.find((chapter) => (chapter.groupName ?? "Ungrouped") === name); if (first) void navigate({ to: "/novel/$slug/chapter/$number", params: { slug, number: first.id } }); }}><SelectTrigger aria-label="Chapter group" className="w-36"><SelectValue /></SelectTrigger><SelectContent>{groups.map((name) => <SelectItem key={name} value={name}>{name}</SelectItem>)}</SelectContent></Select> : ranges.length > 0 && <RangeSelect ranges={ranges} value={range} onChange={setRange} />}<Select value={current ? current.id : ""} onValueChange={(id) => { void navigate({ to: "/novel/$slug/chapter/$number", params: { slug, number: id } }); }}><SelectTrigger aria-label="Jump to chapter" className="w-44 min-w-0 flex-1"><SelectValue placeholder="Choose chapter" /></SelectTrigger><SelectContent className="max-w-[calc(100vw-2rem)]">{visible.map((chapter) => <SelectItem key={chapter.id} value={chapter.id}>{chapter.display_number ?? formatChapterLabel(chapter, config.mode)}</SelectItem>)}</SelectContent></Select></div>;
+  return <div className="flex w-full min-w-0 items-center gap-2 sm:w-auto">{grouped ? <Select value={activeGroup} onValueChange={(name) => { setSelectedGroup(name); const first = presented.find((chapter) => (chapter.groupName ?? "Ungrouped") === name); if (first) void navigate({ to: "/novel/$slug/chapter/$number", params: { slug, number: first.id } }); }}><SelectTrigger aria-label="Chapter group" className="w-36"><SelectValue /></SelectTrigger><SelectContent>{groups.map((name) => <SelectItem key={name} value={name}>{name}</SelectItem>)}</SelectContent></Select> : ranges.length > 1 && <RangeSelect ranges={ranges} value={activeRange} onChange={setRange} />}<Select value={current ? current.id : ""} onValueChange={(id) => { void navigate({ to: "/novel/$slug/chapter/$number", params: { slug, number: id } }); }}><SelectTrigger aria-label="Jump to chapter" className="w-44 min-w-0 flex-1"><SelectValue placeholder="Choose chapter" /></SelectTrigger><SelectContent className="max-w-[calc(100vw-2rem)]">{visible.map((chapter) => <SelectItem key={chapter.id} value={chapter.id}>{chapter.display_number ?? formatChapterLabel(chapter, config.mode)}</SelectItem>)}</SelectContent></Select></div>;
 }
 
 export { chapterPresentationNumber };

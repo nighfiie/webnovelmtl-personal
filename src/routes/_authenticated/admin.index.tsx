@@ -20,7 +20,8 @@ import { SiteImportDialog } from "@/components/admin/SiteImportDialog";
 import { TagEditor } from "@/components/TagEditor";
 import { normalizeTags } from "@/lib/tags";
 import { NOVEL_GENRES, NOVEL_STATUSES, slugifyTitle, type NovelRecord } from "@/lib/novels";
-import { chapterOrganizationSchema, type ChapterOrganization } from "@/lib/chapter-organization";
+import { chapterOrganizationSchema, presentChapters, type ChapterOrganization } from "@/lib/chapter-organization";
+import { chapterListOptions } from "@/lib/chapter-list";
 
 export const Route = createFileRoute("/_authenticated/admin/")({
   head: () => ({
@@ -118,6 +119,8 @@ function AdminNovelsPage() {
       return (data ?? []) as NovelRecord[];
     },
   });
+  const { data: formChapters = [] } = useQuery({ ...chapterListOptions(form.id ?? ""), enabled: Boolean(form.id) });
+  const previewChapters = presentChapters(formChapters, organization);
 
   const saveMutation = useMutation({
     mutationFn: async (payload: NovelFormState) => {
@@ -692,14 +695,19 @@ function AdminNovelsPage() {
               <select aria-label="Chapter organization mode" className="w-full rounded-md border border-border bg-background p-2 text-sm" value={organization.mode} onChange={(event) => setOrganization((value) => ({ ...value, mode: event.target.value as ChapterOrganization["mode"] }))}>
                 <option value="flat">Flat list</option><option value="continuous">Groups, continuous numbering</option><option value="reset">Groups, restart display numbering</option>
               </select>
-              {organization.mode !== "flat" && <p className="text-xs text-muted-foreground">Ranges mark positions in reading order, not chapter labels. Existing saved numeric ranges are retained as-is; unmatched chapters remain outside named groups.</p>}
-              {organization.groups.map((group, index) => <div key={`${group.order}-${index}`} className="grid grid-cols-2 gap-2 rounded border border-border p-2 sm:grid-cols-5">
-                <Input aria-label="Group name" placeholder="Volume name" value={group.name} onChange={(event) => setOrganization((value) => ({ ...value, groups: value.groups.map((item, i) => i === index ? { ...item, name: event.target.value } : item) }))} />
-                <Input aria-label="Group starts at chapter number" type="number" placeholder="From" value={group.start} onChange={(event) => setOrganization((value) => ({ ...value, groups: value.groups.map((item, i) => i === index ? { ...item, start: Number(event.target.value) } : item) }))} />
-                <Input aria-label="Group ends at chapter number" type="number" placeholder="Through" value={group.end} onChange={(event) => setOrganization((value) => ({ ...value, groups: value.groups.map((item, i) => i === index ? { ...item, end: Number(event.target.value) } : item) }))} />
-                <div className="flex gap-1"><Button type="button" variant="outline" disabled={!index} onClick={() => setOrganization((value) => { const groups = [...value.groups]; [groups[index - 1], groups[index]] = [groups[index]!, groups[index - 1]!]; return { ...value, groups: groups.map((g, order) => ({ ...g, order })) }; })}>↑</Button><Button type="button" variant="outline" disabled={index === organization.groups.length - 1} onClick={() => setOrganization((value) => { const groups = [...value.groups]; [groups[index], groups[index + 1]] = [groups[index + 1]!, groups[index]!]; return { ...value, groups: groups.map((g, order) => ({ ...g, order })) }; })}>↓</Button></div>
-                <Button type="button" variant="outline" onClick={() => setOrganization((value) => ({ ...value, groups: value.groups.filter((_, i) => i !== index).map((g, order) => ({ ...g, order })) }))}>Remove</Button>
-              </div>)}
+              {organization.mode !== "flat" && <p className="text-xs text-muted-foreground">Positions count chapters in reading order — 1 is the first chapter, so 1–100 means the first 100 chapters.</p>}
+              {organization.groups.map((group, index) => {
+                const captured = previewChapters.filter((chapter) => chapter.position >= group.start && chapter.position <= group.end);
+                const preview = captured.length ? `Captures ${captured.length} chapters (Ch. ${captured[0]!.position}–${captured[captured.length - 1]!.position})` : "Captures 0 chapters";
+                return <div key={`${group.order}-${index}`} className="grid grid-cols-2 gap-2 rounded border border-border p-2 sm:grid-cols-5">
+                  <Input aria-label="Group name" placeholder="Volume name" value={group.name} onChange={(event) => setOrganization((value) => ({ ...value, groups: value.groups.map((item, i) => i === index ? { ...item, name: event.target.value } : item) }))} />
+                  <Input aria-label="From (position)" type="number" placeholder="From (position)" value={group.start} onChange={(event) => setOrganization((value) => ({ ...value, groups: value.groups.map((item, i) => i === index ? { ...item, start: Number(event.target.value) } : item) }))} />
+                  <Input aria-label="Through (position)" type="number" placeholder="Through (position)" value={group.end} onChange={(event) => setOrganization((value) => ({ ...value, groups: value.groups.map((item, i) => i === index ? { ...item, end: Number(event.target.value) } : item) }))} />
+                  <div className="flex gap-1"><Button type="button" variant="outline" disabled={!index} onClick={() => setOrganization((value) => { const groups = [...value.groups]; [groups[index - 1], groups[index]] = [groups[index]!, groups[index - 1]!]; return { ...value, groups: groups.map((g, order) => ({ ...g, order })) }; })}>↑</Button><Button type="button" variant="outline" disabled={index === organization.groups.length - 1} onClick={() => setOrganization((value) => { const groups = [...value.groups]; [groups[index], groups[index + 1]] = [groups[index + 1]!, groups[index]!]; return { ...value, groups: groups.map((g, order) => ({ ...g, order })) }; })}>↓</Button></div>
+                  <Button type="button" variant="outline" onClick={() => setOrganization((value) => ({ ...value, groups: value.groups.filter((_, i) => i !== index).map((g, order) => ({ ...g, order })) }))}>Remove</Button>
+                  <p className="col-span-2 text-xs text-muted-foreground sm:col-span-5">{preview}</p>
+                </div>;
+              })}
               {organization.mode !== "flat" && <Button type="button" variant="outline" onClick={() => setOrganization((value) => ({ ...value, groups: [...value.groups, { name: `Volume ${value.groups.length + 1}`, start: 1, end: 100, order: value.groups.length }] }))}>Add group</Button>}
             </section>
             <div>
