@@ -12,6 +12,7 @@ import { Comments } from "@/components/social/Comments";
 import { supabase } from "@/integrations/supabase/client";
 import { splitParagraphs, type ChapterRecord, type NovelRecord } from "@/lib/novels";
 import { loadChapterBody, type ChapterStorageRow } from "@/lib/chapter-storage";
+import { formatChapterLabel, presentChapters } from "@/lib/chapter-organization";
 
 type DisplayMode = "translated" | "original" | "both";
 
@@ -32,7 +33,6 @@ export const Route = createFileRoute("/novel/$slug_/chapter/$number")({
 function ChapterReaderPage() {
   const queryClient = useQueryClient();
   const { slug, number } = Route.useParams();
-  const chapterNum = Number(number);
   const [displayMode, setDisplayMode] = useState<DisplayMode>("translated");
   const [settings, setSettings] = useState<ReaderSettings>(DEFAULT_READER);
   const [showSettings, setShowSettings] = useState(false);
@@ -64,49 +64,33 @@ function ChapterReaderPage() {
   });
 
   const { data: chapter, isLoading } = useQuery({
-    queryKey: ["chapter", novel?.id, chapterNum],
-    enabled: Boolean(novel?.id) && Number.isFinite(chapterNum),
+    queryKey: ["chapter", novel?.id, number],
+    enabled: Boolean(novel?.id),
     queryFn: async () => {
       if (!novel) return null;
-      const { data, error } = await supabase
-        .from("chapters")
-        .select("*")
-        .eq("novel_id", novel.id)
-        .eq("number", chapterNum)
-        .maybeSingle();
-      if (error) throw error;
-      if (!data) return null;
-      return await loadChapterBody(data as ChapterRecord & ChapterStorageRow) as ChapterRecord;
+      const byId = await supabase.from("chapters").select("*").eq("novel_id", novel.id).eq("id", number).maybeSingle();
+      if (byId.error) throw byId.error;
+      const legacyNumber = Number(number);
+      const result = byId.data ?? (Number.isFinite(legacyNumber)
+        ? (await supabase.from("chapters").select("*").eq("novel_id", novel.id).eq("number", legacyNumber).maybeSingle()).data
+        : null);
+      if (!result) return null;
+      return await loadChapterBody(result as ChapterRecord & ChapterStorageRow) as ChapterRecord;
     },
   });
 
   const { data: neighbors } = useQuery({
-    queryKey: ["chapter-neighbors", novel?.id, chapterNum],
-    enabled: Boolean(novel?.id) && Number.isFinite(chapterNum),
+    queryKey: ["chapter-neighbors", novel?.id, chapter?.id, chapter?.reading_order],
+    enabled: Boolean(novel?.id && chapter),
     queryFn: async () => {
-      if (!novel) return { prev: null, next: null };
+      if (!novel || !chapter) return { prev: null, next: null };
       const [prevRes, nextRes] = await Promise.all([
-        supabase
-          .from("chapters")
-          .select("number")
-          .eq("novel_id", novel.id)
-          .lt("number", chapterNum)
-          .order("number", { ascending: false })
-          .limit(1)
-          .maybeSingle(),
-        supabase
-          .from("chapters")
-          .select("number")
-          .eq("novel_id", novel.id)
-          .gt("number", chapterNum)
-          .order("number", { ascending: true })
-          .limit(1)
-          .maybeSingle(),
+        supabase.from("chapters").select("id").eq("novel_id", novel.id).lt("reading_order", chapter.reading_order ?? chapter.number).order("reading_order", { ascending: false }).limit(1).maybeSingle(),
+        supabase.from("chapters").select("id").eq("novel_id", novel.id).gt("reading_order", chapter.reading_order ?? chapter.number).order("reading_order", { ascending: true }).limit(1).maybeSingle(),
       ]);
-      return {
-        prev: prevRes.data?.number ?? null,
-        next: nextRes.data?.number ?? null,
-      };
+      if (prevRes.error) throw prevRes.error;
+      if (nextRes.error) throw nextRes.error;
+      return { prev: prevRes.data?.id ?? null, next: nextRes.data?.id ?? null };
     },
   });
 
@@ -120,7 +104,7 @@ function ChapterReaderPage() {
     } catch { /* storage unavailable */ }
     supabase.auth.getUser().then(({ data }) => {
       if (!data.user) return;
-      void supabase.from("reading_progress").upsert({ user_id: data.user.id, novel_id: novel.id, chapter_number: chapter.number, updated_at: new Date().toISOString() }).then(({ error }) => {
+      void supabase.from("reading_progress").upsert({ user_id: data.user.id, novel_id: novel.id, chapter_id: chapter.id, chapter_number: chapter.number, updated_at: new Date().toISOString() }).then(({ error }) => {
         if (!error) {
           void queryClient.invalidateQueries({ queryKey: ["reader-library", data.user?.id] });
           void queryClient.invalidateQueries({ queryKey: ["profile-reading", data.user?.id] });
@@ -153,6 +137,8 @@ function ChapterReaderPage() {
   }
 
   const isDual = novel.language_mode === "dual";
+  const presentation = presentChapters(chapterList, novel.chapter_organization).find((item) => item.id === chapter.id);
+  const chapterHeading = chapter.display_number ?? (presentation ? formatChapterLabel(presentation, novel.chapter_organization?.mode ?? "flat") : `Chapter ${chapter.number}`);
   const translatedParas = splitParagraphs(chapter.content_translated);
   const originalParas = splitParagraphs(chapter.content_original);
   const maxPairs = Math.max(translatedParas.length, originalParas.length);
@@ -255,7 +241,7 @@ function ChapterReaderPage() {
               <Download className="h-4 w-4" />
             </button>
             {chapterListError ? <Button variant="outline" size="sm" onClick={() => void refetchChapterList()}>Retry chapter list</Button> : (
-              <ReaderChapterNavigation key={`${slug}:${chapter.number}`} chapters={chapterList} slug={slug} currentNumber={chapter.number} />
+              <ReaderChapterNavigation key={`${slug}:${chapter.id}`} chapters={chapterList} slug={slug} currentId={chapter.id} organization={novel.chapter_organization} />
             )}
           </div>
         </div>
@@ -285,7 +271,7 @@ function ChapterReaderPage() {
 
       <main className={`mx-auto px-4 py-8 ${effectiveMode === "both" ? "max-w-5xl" : "max-w-3xl"}`}>
         <div className="mb-8 border-b border-border pb-6 text-center">
-          <p className="text-xs uppercase tracking-wider text-primary">Chapter {chapter.number}</p>
+          <p className="text-xs uppercase tracking-wider text-primary">{chapterHeading}</p>
           <h1 className="mt-1 text-2xl font-bold text-foreground sm:text-3xl">{chapter.title}</h1>
           <p className="mt-2 text-xs text-muted-foreground">{statsText}</p>
         </div>
@@ -351,10 +337,10 @@ function ChapterReaderPage() {
           {neighbors?.prev != null ? (
             <Link
               to="/novel/$slug/chapter/$number"
-              params={{ slug, number: String(neighbors.prev) }}
+              params={{ slug, number: neighbors.prev }}
               className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-card px-4 py-2 text-sm text-foreground hover:bg-muted"
             >
-              <ChevronLeft className="h-4 w-4" /> Prev (Ch. {neighbors.prev})
+              <ChevronLeft className="h-4 w-4" /> Prev chapter
             </Link>
           ) : (
             <span />
@@ -371,10 +357,10 @@ function ChapterReaderPage() {
           {neighbors?.next != null ? (
             <Link
               to="/novel/$slug/chapter/$number"
-              params={{ slug, number: String(neighbors.next) }}
+              params={{ slug, number: neighbors.next }}
               className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary"
             >
-              Next (Ch. {neighbors.next}) <ChevronRight className="h-4 w-4" />
+              Next chapter <ChevronRight className="h-4 w-4" />
             </Link>
           ) : (
             <span />

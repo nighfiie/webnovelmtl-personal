@@ -47,6 +47,7 @@ export interface NovelRecord {
   weekly_views: number;
   created_at: string;
   updated_at: string;
+  chapter_organization?: import("@/lib/chapter-organization").ChapterOrganization;
 }
 
 export interface ChapterRecord {
@@ -57,6 +58,11 @@ export interface ChapterRecord {
   content_translated: string | null;
   content_original: string | null;
   source_url: string | null;
+  classification?: string | null;
+  display_label?: string | null;
+  reading_order?: number;
+  source_number?: string | null;
+  display_number?: string | null;
   created_at: string;
   updated_at: string;
 }

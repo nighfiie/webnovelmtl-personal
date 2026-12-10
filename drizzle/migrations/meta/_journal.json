@@ -2,75 +2,19 @@
   "version": "7",
   "dialect": "postgresql",
   "entries": [
-    {
-      "idx": 0,
-      "version": "7",
-      "when": 1795548787517,
-      "tag": "0000_create_novels_chapters_and_roles",
-      "breakpoints": true
-    },
-    {
-      "idx": 1,
-      "version": "7",
-      "when": 1795550072629,
-      "tag": "0001_user_library_social",
-      "breakpoints": true
-    },
-    {
-      "idx": 2,
-      "version": "7",
-      "when": 1795550253294,
-      "tag": "0002_restrict_social_reads",
-      "breakpoints": true
-    },
-    {
-      "idx": 3,
-      "version": "7",
-      "when": 1795653353231,
-      "tag": "0003_reader_rating_aggregates",
-      "breakpoints": true
-    },
-    {
-      "idx": 4,
-      "version": "7",
-      "when": 1795655013104,
-      "tag": "0004_apply_imported_schema",
-      "breakpoints": true
-    },
-    {
-      "idx": 5,
-      "version": "7",
-      "when": 1795655567549,
-      "tag": "0005_scope_social_reads",
-      "breakpoints": true
-    },
-    {
-      "idx": 6,
-      "version": "7",
-      "when": 1796285572444,
-      "tag": "0006_bookmark_categories",
-      "breakpoints": true
-    },
-    {
-      "idx": 7,
-      "version": "7",
-      "when": 1796363768057,
-      "tag": "0007_site_settings",
-      "breakpoints": true
-    },
-    {
-      "idx": 8,
-      "version": "7",
-      "when": 1796363786954,
-      "tag": "0008_site_settings_logo_path",
-      "breakpoints": true
-    },
-    {
-      "idx": 9,
-      "version": "7",
-      "when": 1796526154121,
-      "tag": "0009_tighten_site_settings_and_logo_reads",
-      "breakpoints": true
-    }
+    { "idx": 0, "version": "7", "when": 1795548787517, "tag": "0000_create_novels_chapters_and_roles", "breakpoints": true },
+    { "idx": 1, "version": "7", "when": 1795550072629, "tag": "0001_user_library_social", "breakpoints": true },
+    { "idx": 2, "version": "7", "when": 1795550253294, "tag": "0002_restrict_social_reads", "breakpoints": true },
+    { "idx": 3, "version": "7", "when": 1795653353231, "tag": "0003_reader_rating_aggregates", "breakpoints": true },
+    { "idx": 4, "version": "7", "when": 1795655013104, "tag": "0004_apply_imported_schema", "breakpoints": true },
+    { "idx": 5, "version": "7", "when": 1795655567549, "tag": "0005_scope_social_reads", "breakpoints": true },
+    { "idx": 6, "version": "7", "when": 1796285572444, "tag": "0006_bookmark_categories", "breakpoints": true },
+    { "idx": 7, "version": "7", "when": 1796363768057, "tag": "0007_site_settings", "breakpoints": true },
+    { "idx": 8, "version": "7", "when": 1796363786954, "tag": "0008_site_settings_logo_path", "breakpoints": true },
+    { "idx": 9, "version": "7", "when": 1796526154121, "tag": "0009_tighten_site_settings_and_logo_reads", "breakpoints": true },
+    { "idx": 10, "version": "7", "when": 1796526154122, "tag": "0010_chapter_organization", "breakpoints": true },
+    { "idx": 11, "version": "7", "when": 1796526154123, "tag": "0011_chapter_identity_ordering", "breakpoints": true },
+    { "idx": 12, "version": "7", "when": 1796526154124, "tag": "0012_chapter_id_progress", "breakpoints": true },
+    { "idx": 13, "version": "7", "when": 1796526154125, "tag": "0013_safe_chapter_ordering", "breakpoints": true }
   ]
 }

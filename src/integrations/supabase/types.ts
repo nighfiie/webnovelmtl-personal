@@ -80,6 +80,11 @@ export type Database = {
         Row: {
           content_original: string | null
           content_translated: string | null
+          classification: string | null
+          display_label: string | null
+          display_number: string | null
+          reading_order: number
+          source_number: string | null
           created_at: string
           id: string
           novel_id: string
@@ -92,6 +97,11 @@ export type Database = {
         Insert: {
           content_original?: string | null
           content_translated?: string | null
+          classification?: string | null
+          display_label?: string | null
+          display_number?: string | null
+          reading_order?: number
+          source_number?: string | null
           created_at?: string
           id?: string
           novel_id: string
@@ -103,6 +113,11 @@ export type Database = {
         Update: {
           content_original?: string | null
           content_translated?: string | null
+          classification?: string | null
+          display_label?: string | null
+          display_number?: string | null
+          reading_order?: number
+          source_number?: string | null
           created_at?: string
           id?: string
           novel_id?: string
@@ -164,6 +179,7 @@ export type Database = {
       novels: {
         Row: {
           category: string
+          chapter_organization: Json
           cover_url: string | null
           created_at: string
           featured_image_url: string | null
@@ -190,6 +206,7 @@ export type Database = {
         ComputedFields: never
         Insert: {
           category?: string
+          chapter_organization?: Json
           cover_url?: string | null
           created_at?: string
           featured_image_url?: string | null
@@ -215,6 +232,7 @@ export type Database = {
         }
         Update: {
           category?: string
+          chapter_organization?: Json
           cover_url?: string | null
           created_at?: string
           featured_image_url?: string | null
@@ -267,6 +285,7 @@ export type Database = {
       }
       reading_progress: {
         Row: {
+          chapter_id: string | null
           chapter_number: number
           novel_id: string
           updated_at: string
@@ -274,12 +293,14 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          chapter_id?: string | null
           chapter_number: number
           novel_id: string
           updated_at?: string
           user_id: string
         }
         Update: {
+          chapter_id?: string | null
           chapter_number?: number
           novel_id?: string
           updated_at?: string
@@ -291,6 +312,13 @@ export type Database = {
             columns: ["novel_id"]
             isOneToOne: false
             referencedRelation: "novels"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "reading_progress_chapter_id_fkey"
+            columns: ["chapter_id"]
+            isOneToOne: false
+            referencedRelation: "chapters"
             referencedColumns: ["id"]
           },
         ]

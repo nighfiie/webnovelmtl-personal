@@ -20,6 +20,7 @@ import { SiteImportDialog } from "@/components/admin/SiteImportDialog";
 import { TagEditor } from "@/components/TagEditor";
 import { normalizeTags } from "@/lib/tags";
 import { NOVEL_GENRES, NOVEL_STATUSES, slugifyTitle, type NovelRecord } from "@/lib/novels";
+import { chapterOrganizationSchema, type ChapterOrganization } from "@/lib/chapter-organization";
 
 export const Route = createFileRoute("/_authenticated/admin/")({
   head: () => ({
@@ -80,6 +81,7 @@ function AdminNovelsPage() {
   const [novelPage, setNovelPage] = useState(0);
   const [modalOpen, setModalOpen] = useState(false);
   const [form, setForm] = useState<NovelFormState>(EMPTY_FORM);
+  const [organization, setOrganization] = useState<ChapterOrganization>({ mode: "flat", groups: [] });
   const [tagDraft, setTagDraft] = useState("");
   const [siteImportOpen, setSiteImportOpen] = useState(false);
   const offloadKey = "rn-all-novels-r2-offload:v1";
@@ -119,6 +121,8 @@ function AdminNovelsPage() {
 
   const saveMutation = useMutation({
     mutationFn: async (payload: NovelFormState) => {
+      const parsedOrganization = chapterOrganizationSchema.safeParse(organization);
+      if (!parsedOrganization.success) throw new Error(parsedOrganization.error.issues[0]?.message ?? "Invalid chapter groups");
       const slug = payload.slug.trim() || slugifyTitle(payload.title);
       const record = {
         title: payload.title.trim(),
@@ -134,6 +138,7 @@ function AdminNovelsPage() {
         translated_language: payload.translated_language.trim() || "English",
         cover_url: payload.cover_url.trim() || null,
         synopsis: payload.synopsis.trim() || null,
+        chapter_organization: organization,
         owner_id: user.id,
         updated_at: new Date().toISOString(),
       };
@@ -291,6 +296,7 @@ function AdminNovelsPage() {
       cover_url: n.cover_url ?? "",
       synopsis: n.synopsis ?? "",
     });
+    setOrganization(n.chapter_organization ?? { mode: "flat", groups: [] });
     setModalOpen(true);
     setTagDraft("");
   };
@@ -367,6 +373,7 @@ function AdminNovelsPage() {
           <Button
             onClick={() => {
               setForm(EMPTY_FORM);
+              setOrganization({ mode: "flat", groups: [] });
               setTagDraft("");
               setModalOpen(true);
             }}
@@ -680,6 +687,21 @@ function AdminNovelsPage() {
               <TagEditor tags={form.tags} draft={tagDraft} onDraftChange={setTagDraft} onChange={tags => setForm(f => ({ ...f, tags }))} suggestions={normalizeTags([...novels.flatMap(n => n.tags), "Cultivation", "Overpowered Protagonist", "System", "Reincarnation", "Weak to Strong", "Fast Paced", "Swordsmanship", "Alchemy"])} />
             </div>
 
+            <section className="space-y-3 rounded-md border border-border p-3">
+              <Label>Chapter organization</Label>
+              <select aria-label="Chapter organization mode" className="w-full rounded-md border border-border bg-background p-2 text-sm" value={organization.mode} onChange={(event) => setOrganization((value) => ({ ...value, mode: event.target.value as ChapterOrganization["mode"] }))}>
+                <option value="flat">Flat list</option><option value="continuous">Groups, continuous numbering</option><option value="reset">Groups, restart display numbering</option>
+              </select>
+              {organization.mode !== "flat" && <p className="text-xs text-muted-foreground">Ranges mark positions in reading order, not chapter labels. Existing saved numeric ranges are retained as-is; unmatched chapters remain outside named groups.</p>}
+              {organization.groups.map((group, index) => <div key={`${group.order}-${index}`} className="grid grid-cols-2 gap-2 rounded border border-border p-2 sm:grid-cols-5">
+                <Input aria-label="Group name" placeholder="Volume name" value={group.name} onChange={(event) => setOrganization((value) => ({ ...value, groups: value.groups.map((item, i) => i === index ? { ...item, name: event.target.value } : item) }))} />
+                <Input aria-label="Group starts at chapter number" type="number" placeholder="From" value={group.start} onChange={(event) => setOrganization((value) => ({ ...value, groups: value.groups.map((item, i) => i === index ? { ...item, start: Number(event.target.value) } : item) }))} />
+                <Input aria-label="Group ends at chapter number" type="number" placeholder="Through" value={group.end} onChange={(event) => setOrganization((value) => ({ ...value, groups: value.groups.map((item, i) => i === index ? { ...item, end: Number(event.target.value) } : item) }))} />
+                <div className="flex gap-1"><Button type="button" variant="outline" disabled={!index} onClick={() => setOrganization((value) => { const groups = [...value.groups]; [groups[index - 1], groups[index]] = [groups[index]!, groups[index - 1]!]; return { ...value, groups: groups.map((g, order) => ({ ...g, order })) }; })}>↑</Button><Button type="button" variant="outline" disabled={index === organization.groups.length - 1} onClick={() => setOrganization((value) => { const groups = [...value.groups]; [groups[index], groups[index + 1]] = [groups[index + 1]!, groups[index]!]; return { ...value, groups: groups.map((g, order) => ({ ...g, order })) }; })}>↓</Button></div>
+                <Button type="button" variant="outline" onClick={() => setOrganization((value) => ({ ...value, groups: value.groups.filter((_, i) => i !== index).map((g, order) => ({ ...g, order })) }))}>Remove</Button>
+              </div>)}
+              {organization.mode !== "flat" && <Button type="button" variant="outline" onClick={() => setOrganization((value) => ({ ...value, groups: [...value.groups, { name: `Volume ${value.groups.length + 1}`, start: 1, end: 100, order: value.groups.length }] }))}>Add group</Button>}
+            </section>
             <div>
               <Label>Synopsis</Label>
               <Textarea

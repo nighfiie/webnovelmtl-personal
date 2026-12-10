@@ -5,7 +5,7 @@ import { summarizeChapter } from "@/lib/chapter-summary";
 
 export type ChapterContentFields = { content_original: string | null; content_translated: string | null };
 export type ChapterStorageRow = ChapterContentFields & { id: string; novel_id: string; content_storage_path?: string | null; content_storage_status?: string | null };
-type SaveChapterInput = { novelId: string; number: number; title: string; sourceUrl?: string | null; original: string | null; translated: string | null; updatedAt?: string };
+type SaveChapterInput = { novelId: string; number: number; title: string; sourceUrl?: string | null; original: string | null; translated: string | null; readingOrder?: number; sourceNumber?: string | null; displayNumber?: string | null; updatedAt?: string };
 const storageDb = supabase as unknown as SupabaseClient;
 
 export async function loadChapterBody<T extends ChapterStorageRow>(chapter: T): Promise<T & ChapterContentFields> {
@@ -22,12 +22,22 @@ export async function loadChapterBody<T extends ChapterStorageRow>(chapter: T): 
 export async function saveChapterContentToR2(input: SaveChapterInput) {
   const { data: current, error: lookupError } = await storageDb.from("chapters").select("id, source_url, content_storage_path, content_storage_status").eq("novel_id", input.novelId).eq("number", input.number).maybeSingle();
   if (lookupError) throw lookupError;
+  let readingOrder = input.readingOrder;
+  if (!current && readingOrder == null) {
+    const { data: latest, error } = await storageDb.from("chapters").select("reading_order").eq("novel_id", input.novelId).order("reading_order", { ascending: false }).limit(1).maybeSingle();
+    if (error) throw error;
+    readingOrder = (latest?.reading_order ?? 0) + 1000;
+  }
   const id = current?.id ?? crypto.randomUUID();
   const updatedAt = input.updatedAt ?? new Date().toISOString();
   const stored = await storeChapterContentInR2({ data: { novelId: input.novelId, chapterId: id, original: input.original, translated: input.translated, updatedAt } });
   const row = {
     novel_id: input.novelId,
     number: input.number,
+    ...(current ? {} : { reading_order: readingOrder!, source_number: input.sourceNumber ?? String(input.number), display_number: input.displayNumber ?? String(input.number) }),
+    ...(current && input.readingOrder != null ? { reading_order: input.readingOrder } : {}),
+    ...(input.sourceNumber !== undefined ? { source_number: input.sourceNumber } : {}),
+    ...(input.displayNumber !== undefined ? { display_number: input.displayNumber } : {}),
     title: input.title,
     source_url: input.sourceUrl !== undefined ? input.sourceUrl : current?.source_url ?? null,
     content_original: null,

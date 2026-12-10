@@ -171,16 +171,16 @@ function NovelDetailPage() {
               </p>
             )}
 
-            <NovelReadingStatus novelId={novel.id} slug={novel.slug} numbers={chapters.map(c => c.number)} loading={chaptersLoading || chaptersError} />
+            <NovelReadingStatus novelId={novel.id} slug={novel.slug} chapters={chapters} loading={chaptersLoading || chaptersError} />
 
             <div className="flex flex-wrap items-center gap-3 pt-2">
               {firstChapter && (
                 <Link
                   to="/novel/$slug/chapter/$number"
-                  params={{ slug: novel.slug, number: String(firstChapter.number) }}
+                  params={{ slug: novel.slug, number: firstChapter.id }}
                   className="inline-flex items-center gap-2 rounded-lg bg-primary px-5 py-2.5 text-sm font-medium text-primary-foreground hover:bg-primary"
                 >
-                  <BookOpen className="h-4 w-4" /> Start Reading (Ch. {firstChapter.number})
+                  <BookOpen className="h-4 w-4" /> Start Reading (Ch. {firstChapter.display_number ?? firstChapter.display_label ?? firstChapter.number})
                 </Link>
               )}
               <BookmarkButton novelId={novel.id} />
@@ -201,7 +201,7 @@ function NovelDetailPage() {
           ) : chapters.length === 0 ? (
             <p className="mt-4 text-sm text-muted-foreground">No chapters available yet.</p>
           ) : (
-            <NovelChapterList key={novel.id} chapters={chapters} slug={novel.slug} />
+            <NovelChapterList key={novel.id} chapters={chapters} slug={novel.slug} organization={novel.chapter_organization} />
           )}
         </section>
         <Reviews novelId={novel.id} aggregate={novel} />

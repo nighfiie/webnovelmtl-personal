@@ -28,7 +28,8 @@ import { cleanTranslationBody, planTranslation } from "@/lib/translation-job";
 import { countUnscannedSummaries, formatCachedLength, loadUnscannedSummaryBatch, summarizeChapter, updateChapterSummary } from "@/lib/chapter-summary";
 import { countLegacyChapters, deleteChaptersAndContent, loadChapterForProcessing, loadLegacyChapterBatch, markChapterOffloaded, saveChapterContentToR2 } from "@/lib/chapter-storage";
 import { deleteChapterContentFromR2, storeChapterContentInR2 } from "@/lib/chapter-content.functions";
-import { adminChapterPageOptions, chapterPageCount, loadChapterMetadata, ADMIN_CHAPTER_PAGE_SIZE, type AdminChapterRow, type ChapterMetadata } from "@/lib/admin-chapters";
+import { adminChapterPageOptions, chapterPageCount, loadChapterMetadata, updateChaptersInBulk, ADMIN_CHAPTER_PAGE_SIZE, type AdminChapterRow, type ChapterMetadata } from "@/lib/admin-chapters";
+import { detectSourceNumber, nextReadingOrder, suggestDisplayLabel } from "@/lib/chapter-ordering";
 import { GENRE_PRESETS, type GenrePreset } from "@/lib/translation-prompts";
 import type { AiProvider } from "@/lib/ai-translate.functions";
 import {
@@ -64,6 +65,9 @@ function AdminChaptersPage() {
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<"all" | "translated" | "untranslated">("all");
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [bulkLabelOpen, setBulkLabelOpen] = useState(false);
+  const [bulkOrderOpen, setBulkOrderOpen] = useState(false);
+  const [bulkStartingLabel, setBulkStartingLabel] = useState("1");
   const [page, setPage] = useState(0);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editNumber, setEditNumber] = useState("");
@@ -73,6 +77,8 @@ function AdminChaptersPage() {
   const [addOpen, setAddOpen] = useState(false);
   const [newNum, setNewNum] = useState("");
   const [newTitle, setNewTitle] = useState("");
+  const [newClassification, setNewClassification] = useState("");
+  const [newDisplayLabel, setNewDisplayLabel] = useState("");
   const [newOriginal, setNewOriginal] = useState("");
 
   // Importer Modal
@@ -189,12 +195,16 @@ function AdminChaptersPage() {
         original: newOriginal.trim() || null,
         translated: null,
       });
+      const { error } = await supabase.from("chapters").update({ classification: newClassification.trim() || null, display_label: newDisplayLabel.trim() || null }).eq("novel_id", novel.id).eq("number", num);
+      if (error) throw error;
     },
     onSuccess: () => {
       toast.success("Chapter added");
       setAddOpen(false);
       setNewNum("");
       setNewTitle("");
+      setNewClassification("");
+      setNewDisplayLabel("");
       setNewOriginal("");
       queryClient.invalidateQueries({ queryKey: ["admin-chapters", novel?.id] });
     },
@@ -209,6 +219,32 @@ function AdminChaptersPage() {
       queryClient.invalidateQueries({ queryKey: ["admin-chapters", novel?.id] });
     },
     onError: (err) => toast.error(err instanceof Error ? err.message : "Delete failed"),
+  });
+
+  const bulkOrderingMutation = useMutation({
+    mutationFn: async ({ mode, startingLabel }: { mode: "labels" | "order"; startingLabel?: number }) => {
+      if (!novel) throw new Error("Novel not loaded");
+      const chapters = await loadChapterMetadata(novel.id, selectedIds);
+      if (!chapters.length || chapters.length !== selectedIds.length) throw new Error("Selection changed. Refresh the chapter list and try again.");
+      const ordered = [...chapters].sort((a, b) => a.reading_order - b.reading_order);
+      const firstOrder = mode === "order" ? nextReadingOrder(await loadChapterMetadata(novel.id)) : 0;
+      const payload = ordered.map((chapter, index) => ({
+        id: chapter.id,
+        reading_order: mode === "order" ? firstOrder + index * 1000 : chapter.reading_order,
+        display_label: chapter.display_label ?? null,
+        display_number: mode === "labels" ? String(startingLabel! + index) : chapter.display_number ?? null,
+        source_number: chapter.source_number,
+      }));
+      await updateChaptersInBulk(novel.id, { chapters: payload });
+    },
+    onSuccess: (_, variables) => {
+      toast.success(variables.mode === "labels" ? "Display labels updated" : "Selected chapters moved to the end of reading order");
+      setSelectedIds([]);
+      setBulkLabelOpen(false);
+      setBulkOrderOpen(false);
+      queryClient.invalidateQueries({ queryKey: ["admin-chapters", novel?.id] });
+    },
+    onError: (error) => toast.error(error instanceof Error ? error.message : "Bulk chapter update failed; no rows were changed"),
   });
 
   const quickEditMutation = useMutation({
@@ -285,10 +321,13 @@ function AdminChaptersPage() {
       return;
     }
 
+    const firstLabel = Number(startChapterNum) || 1;
+    const review = urls.slice(0, 20).map((url, index) => `Source suggestion: ${firstLabel + index} · ${url}`).join("\\n");
+    if (!window.confirm(`Review import source and proposed labels for ${urls.length} URLs:\\n\\n${review}${urls.length > 20 ? "\\n…" : ""}\\n\\nContinue?`)) return;
     crawlAbortRef.current = false;
     setImportLogs([]);
     setImporting(true);
-    let currentNum = Number(startChapterNum) || 1;
+    let currentNum = firstLabel;
     let successCount = 0;
 
     for (let i = 0; i < urls.length; i++) {
@@ -305,6 +344,8 @@ function AdminChaptersPage() {
           number: currentNum,
           title: scraped.title || `Chapter ${currentNum}`,
           sourceUrl: url,
+          sourceNumber: detectSourceNumber(scraped.title) ?? String(currentNum),
+          displayNumber: suggestDisplayLabel(detectSourceNumber(scraped.title), currentNum),
           original: fields.content_original ?? null,
           translated: fields.content_translated ?? null,
         });
@@ -383,6 +424,8 @@ function AdminChaptersPage() {
           number: num,
           title: scraped.title || `Chapter ${num}`,
           sourceUrl: url,
+          sourceNumber: detectSourceNumber(scraped.title) ?? String(num),
+          displayNumber: suggestDisplayLabel(detectSourceNumber(scraped.title), num),
           original: contentFields.content_original ?? null,
           translated: contentFields.content_translated ?? null,
         });
@@ -418,20 +461,24 @@ function AdminChaptersPage() {
       const rows = parseCsv(text);
       if (rows.length === 0) throw new Error("No valid rows found in CSV");
 
+      const { data: latest, error: latestError } = await supabase.from("chapters").select("number").eq("novel_id", novel.id).order("number", { ascending: false }).limit(1).maybeSingle();
+      if (latestError) throw latestError;
+      const firstCanonicalNumber = Math.floor(Number(latest?.number ?? 0)) + 1;
       const batchSize = 10;
       let imported = 0;
       for (let i = 0; i < rows.length; i += batchSize) {
         if (crawlAbortRef.current) break;
         const batch = rows.slice(i, i + batchSize).map((r) => ({
-          number: Number(r["number"] || 0),
+          sourceNumber: String(r["number"] ?? "").trim() || null,
           title: (r["title"] || `Chapter ${r["number"]}`).trim(),
           original: r["content_original"] ? cleanChapterText(r["content_original"]) : null,
           translated: r["content_translated"]?.trim() || null,
         }));
         setImportProgress(`Saving chapters ${i + 1}–${Math.min(i + batch.length, rows.length)} of ${rows.length} to R2...`);
         for (const chapter of batch) {
-          await saveChapterContentToR2({ novelId: novel.id, number: chapter.number, title: chapter.title, original: chapter.original, translated: chapter.translated });
-          logImport(`Ch. ${chapter.number}: ${chapter.title} · ${chapterLengths({ content_original: chapter.original, content_translated: chapter.translated })}`, "success");
+          const canonicalNumber = firstCanonicalNumber + imported;
+          await saveChapterContentToR2({ novelId: novel.id, number: canonicalNumber, title: chapter.title, sourceNumber: chapter.sourceNumber, displayNumber: suggestDisplayLabel(chapter.sourceNumber, canonicalNumber), original: chapter.original, translated: chapter.translated });
+          logImport(`Ch. ${canonicalNumber} · source ${chapter.sourceNumber ?? "unknown"}: ${chapter.title} · ${chapterLengths({ content_original: chapter.original, content_translated: chapter.translated })}`, "success");
           imported++;
         }
         setImportProgress(`${imported} / ${rows.length} chapters saved`);
@@ -741,6 +788,8 @@ function AdminChaptersPage() {
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-primary/30 bg-primary/10 p-3">
             <div className="flex flex-wrap items-center gap-2 text-xs">
               <span className="font-semibold text-primary">{selectedIds.length} selected</span>
+              <Button size="sm" variant="outline" disabled={bulkTranslating || bulkOrderingMutation.isPending} onClick={() => setBulkLabelOpen(true)} className="h-7 text-xs">Set labels</Button>
+              <Button size="sm" variant="outline" disabled={bulkTranslating || bulkOrderingMutation.isPending} onClick={() => setBulkOrderOpen(true)} className="h-7 text-xs">Move to end of reading order</Button>
               <select
                 value={translateEngine}
                 onChange={(e) => setTranslateEngine(e.target.value as TranslationEngine)}
@@ -946,6 +995,25 @@ function AdminChaptersPage() {
         matched={translationPlan?.matched.length ?? 0} targets={translationPlan?.targets.length ?? 0} skipped={translationPlan?.skippedTranslated ?? 0} empty={translationPlan?.empty.length ?? 0} error={translationError} loading={isLoading || translationPlanLoading || bulkTranslating}
         onStart={() => void handleBulkTranslate()} onSettings={() => { setTranslateOpen(false); setLlmOpen(true); }} />
 
+      <Dialog open={bulkLabelOpen} onOpenChange={setBulkLabelOpen}>
+        <DialogContent className="bg-card text-foreground">
+          <DialogHeader><DialogTitle>Set selected display labels</DialogTitle></DialogHeader>
+          <form className="space-y-4" onSubmit={(event) => { event.preventDefault(); const start = Number(bulkStartingLabel); if (!Number.isSafeInteger(start) || start < 0) { toast.error("Enter a valid non-negative starting label"); return; } bulkOrderingMutation.mutate({ mode: "labels", startingLabel: start }); }}>
+            <p className="text-sm text-muted-foreground">Labels will be assigned consecutively in the selected chapters’ current reading order. Legacy chapter numbers and routes will not change.</p>
+            <Label htmlFor="bulk-label-start">Starting label</Label>
+            <Input id="bulk-label-start" type="number" min="0" step="1" value={bulkStartingLabel} onChange={(event) => setBulkStartingLabel(event.target.value)} />
+            <Button type="submit" disabled={bulkOrderingMutation.isPending}>Apply to {selectedIds.length} chapters</Button>
+          </form>
+        </DialogContent>
+      </Dialog>
+      <Dialog open={bulkOrderOpen} onOpenChange={setBulkOrderOpen}>
+        <DialogContent className="bg-card text-foreground">
+          <DialogHeader><DialogTitle>Change selected reading order</DialogTitle></DialogHeader>
+          <p className="text-sm text-muted-foreground">Selected chapters will be moved to the end, preserving their current relative order. This update is applied atomically.</p>
+          <Button disabled={bulkOrderingMutation.isPending} onClick={() => bulkOrderingMutation.mutate({ mode: "order" })}>Move {selectedIds.length} chapters to end</Button>
+        </DialogContent>
+      </Dialog>
+
       {/* Add Chapter Modal */}
       <Dialog open={addOpen} onOpenChange={setAddOpen}>
         <DialogContent className="bg-card border-border text-foreground">
@@ -974,6 +1042,7 @@ function AdminChaptersPage() {
                 <Input value={newTitle} onChange={(e) => setNewTitle(e.target.value)} className="mt-1 bg-background border-border" required />
               </div>
             </div>
+            <div className="grid gap-3 sm:grid-cols-2"><div><Label>Classification</Label><input list="new-chapter-classifications" value={newClassification} onChange={(event) => setNewClassification(event.target.value)} placeholder="Optional label" className="mt-1 w-full rounded-md border border-border bg-background p-2 text-sm" /><datalist id="new-chapter-classifications">{["Prologue", "Interlude", "Author’s Note", "Illustration", "Epilogue", "Bonus"].map((label) => <option key={label} value={label} />)}</datalist></div><div><Label>Custom display label</Label><Input value={newDisplayLabel} onChange={(event) => setNewDisplayLabel(event.target.value)} placeholder="Optional" /></div></div>
             <div>
               <Label>Original Content</Label>
               <Textarea value={newOriginal} onChange={(e) => setNewOriginal(e.target.value)} rows={8} className="mt-1 bg-background border-border" />
