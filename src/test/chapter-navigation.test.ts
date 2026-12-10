@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { chapterRangeStart, chapterRanges, chaptersInRange, collectChapterPages } from "@/lib/chapter-navigation";
+import { chapterRangeStart, chapterRanges, chaptersInRange, collectChapterPages, resolveChapterSelector } from "@/lib/chapter-navigation";
 
 describe("chapter navigation", () => {
   it("groups chapters in blocks of 100 including chapters above 1000", () => {
@@ -10,6 +10,20 @@ describe("chapter navigation", () => {
     const chapters = [{ number: 1 }, { number: 100 }, { number: 100.5 }, { number: 1201 }];
     expect(chapterRanges(chapters)).toEqual([1, 1201]);
     expect(chaptersInRange(chapters, 1).map((c) => c.number)).toEqual([1, 100, 100.5]);
+  });
+
+  it("buckets chapters by their sequential position", () => {
+    const chapters = [{ number: 5, position: 1 }, { number: 500, position: 100 }, { number: 900, position: 101 }];
+    expect(chapterRanges(chapters, (chapter) => chapter.position)).toEqual([1, 101]);
+    expect(chaptersInRange(chapters, 1, (chapter) => chapter.position)).toEqual(chapters.slice(0, 2));
+  });
+
+  it("resolves UUID selectors by id and numeric selectors by chapter number", () => {
+    const uuid = "3f1e8c2a-1111-4222-8333-444455556666";
+    expect(resolveChapterSelector(uuid)).toEqual({ column: "id", value: uuid });
+    expect(resolveChapterSelector("5")).toEqual({ column: "number", value: 5 });
+    expect(resolveChapterSelector("not-a-uuid")).toBeNull();
+    expect(resolveChapterSelector(" ")).toBeNull();
   });
 
   it("loads all 2501 rows across the API's 1000-row cap", async () => {

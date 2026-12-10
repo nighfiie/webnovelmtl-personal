@@ -951,7 +951,7 @@ function AdminChaptersPage() {
                             </Link>
                             <Link
                               to="/novel/$slug/chapter/$number"
-                              params={{ slug, number: String(ch.number) }}
+                              params={{ slug, number: ch.id }}
                               className="rounded-md p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground"
                               title="Read chapter"
                             >
