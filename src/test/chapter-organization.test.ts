@@ -14,6 +14,13 @@ describe("chapter organization", () => {
     expect(result.map((item) => item.displayNumber)).toEqual([1, 2, 1]);
     expect(formatChapterLabel(result[2]!, "reset")).toContain("Volume II · Author’s Note · Ch. 1");
   });
+  it("uses reading-order positions for group boundaries and falls back to legacy numbers", () => {
+    const configured = { mode: "continuous" as const, groups: [{ name: "Volume A", start: 1000, end: 2500, order: 0 }] };
+    const ordered = presentChapters([{ id: "old", number: 88, title: "Legacy", reading_order: 2000 }, { id: "later", number: 4, title: "Later", reading_order: 3000 }], configured);
+    expect(ordered.map((chapter) => chapter.groupName)).toEqual(["Volume A", null]);
+    const legacy = presentChapters([{ id: "legacy", number: 8, title: "Legacy" }], { mode: "continuous", groups: [{ name: "Old volume", start: 1, end: 10, order: 0 }] });
+    expect(legacy[0]?.groupName).toBe("Old volume");
+  });
   it("uses stored custom labels", () => {
     const item = presentChapters([{ ...chapters[0]!, display_label: "Opening" }])[0]!;
     expect(item.label).toBe("Opening");

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { allocateAppendOrders, buildBulkUpdatePayload, bulkChapterUpdateSchema, cascadeDisplayLabels, insertReadingOrder, mapAppendImport, nextReadingOrder, previousAndNext, resolveChapterRoute, resolveLegacyProgress, sortByReadingOrder, suggestDisplayLabel } from "@/lib/chapter-ordering";
+import { allocateAppendOrders, buildBulkUpdatePayload, bulkChapterUpdateSchema, cascadeDisplayLabels, detectSourceNumber, insertReadingOrder, mapAppendImport, nextReadingOrder, previousAndNext, resolveChapterRoute, resolveLegacyProgress, sortByReadingOrder, suggestDisplayLabel } from "@/lib/chapter-ordering";
 
 describe("chapter ordering and labels", () => {
   it("allocates append positions irrespective of sparse source numbering", () => {
@@ -8,6 +8,9 @@ describe("chapter ordering and labels", () => {
   });
   it("sorts by persisted order, not display/source labels", () => {
     expect(sortByReadingOrder([{ id: "b", reading_order: 2000, display_number: "50.2" }, { id: "a", reading_order: 1000, display_number: "Special" }]).map((chapter) => chapter.display_number)).toEqual(["Special", "50.2"]);
+  });
+  it("detects chapter labels from scraped titles without requiring numeric ordering", () => {
+    expect([detectSourceNumber("Chapter 50.2 - After the storm"), detectSourceNumber("Ch. 8: Return"), detectSourceNumber("A Special Interlude")]).toEqual(["50.2", "8", null]);
   });
   it("handles multipart/text labels and blank source suggestions", () => {
     expect([suggestDisplayLabel("50.1", 1), suggestDisplayLabel("50.2", 2), suggestDisplayLabel("Special", 3), suggestDisplayLabel("", 4)]).toEqual(["50.1", "50.2", "Special", "4"]);
